@@ -46,6 +46,7 @@ import { CompareModal } from './components/CompareModal';
 import { HighlightText } from './components/HighlightText';
 import { Toast, type ToastMessage } from './components/Toast';
 import { HomeMapView, type MapPanelContext } from './components/HomeMapView';
+import { STATION_BY_ID } from './data/map-topology';
 import { TripSavingsView } from './components/TripSavingsView';
 
 type MainTab = 'map' | 'passes' | 'planner';
@@ -85,6 +86,10 @@ export default function App() {
   const [mapPanelContext, setMapPanelContext] = useState<MapPanelContext>({
     kind: 'none',
   });
+
+  // Shared 572-station multi-stop itinerary state (synced between Home Map & Tab 3 Savings)
+  const [tripStopIds, setTripStopIds] = useState<string[]>([]);
+  const [tripDays, setTripDays] = useState<number>(5);
 
   // Tab B (All Passes) two-stage search & filters
   const [inputValue, setInputValue] = useState('');
@@ -127,6 +132,52 @@ export default function App() {
       }, 2200);
     },
     []
+  );
+
+  const handleAddTripStop = useCallback(
+    (stationId: string) => {
+      const st = STATION_BY_ID[stationId];
+      setTripStopIds((prev) => {
+        if (prev[prev.length - 1] === stationId) {
+          pushToast('上一站已是该站点，请换选下一目的地', 'info');
+          return prev;
+        }
+        const next = [...prev, stationId];
+        if (st) {
+          pushToast(
+            `已加入行程第 ${next.length} 站：${st.name.replace(/（.*?）/g, '')}`,
+            'success'
+          );
+        }
+        return next;
+      });
+    },
+    [pushToast]
+  );
+
+  const handleRemoveTripStopAt = useCallback((index: number) => {
+    setTripStopIds((prev) => prev.filter((_, i) => i !== index));
+  }, []);
+
+  const handleClearTripStops = useCallback(() => {
+    setTripStopIds([]);
+    pushToast('已清空地图行程连线', 'info');
+  }, [pushToast]);
+
+  const handleSetTripStops = useCallback((stopIds: string[], days?: number) => {
+    setTripStopIds(stopIds);
+    if (days !== undefined) setTripDays(days);
+  }, []);
+
+  const openTripPlanOnHomeMap = useCallback(
+    (passIds: string[]) => {
+      const limited = passIds.slice(0, 4);
+      setMapPassIds(limited);
+      setMapPanelContext({ kind: 'trip' });
+      setMainTab('map');
+      pushToast(`已在地图同步叠加行程轨迹与 ${limited.length} 款推荐通票`, 'success');
+    },
+    [pushToast]
   );
 
   const activeScenario: TravelScenario | null = useMemo(
@@ -633,12 +684,20 @@ export default function App() {
           cnyRate={cnyRate}
           mapPassIds={mapPassIds}
           panelContext={mapPanelContext}
+          tripStopIds={tripStopIds}
+          tripDays={tripDays}
+          onAddTripStop={handleAddTripStop}
+          onRemoveTripStopAt={handleRemoveTripStopAt}
+          onClearTripStops={handleClearTripStops}
+          onSetTripStops={handleSetTripStops}
+          onSetTripDays={setTripDays}
           onSetPanelContext={setMapPanelContext}
           onSetMapPassIds={setMapPassIds}
           onToggleMapPass={toggleMapPass}
           onInspectPass={setActivePass}
           onComparePasses={compareOverlaidPasses}
           onGoToAllPasses={() => setMainTab('passes')}
+          onGoToSavingsTab={() => setMainTab('planner')}
         />
       )}
 
@@ -1358,7 +1417,15 @@ export default function App() {
           <TripSavingsView
             currency={currency}
             cnyRate={cnyRate}
+            tripStopIds={tripStopIds}
+            tripDays={tripDays}
+            onAddTripStop={handleAddTripStop}
+            onRemoveTripStopAt={handleRemoveTripStopAt}
+            onClearTripStops={handleClearTripStops}
+            onSetTripStops={handleSetTripStops}
+            onSetTripDays={setTripDays}
             onViewPlanOnMap={openPassesOnHomeMap}
+            onViewTripPlanOnMap={openTripPlanOnHomeMap}
             onInspectPass={setActivePass}
             onComparePasses={compareOverlaidPasses}
           />

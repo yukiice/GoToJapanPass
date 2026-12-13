@@ -36,6 +36,7 @@ import {
   getPassesBounds,
   getPassesCoveringStation,
 } from '../data/pass-map-coverage';
+import { buildLegsFromStopSequence } from '../data/station-trip-engine';
 import type { PassItem, RegionId } from '../types/pass';
 
 const BASEMAP_STYLE =
@@ -63,6 +64,8 @@ interface JapanPassMapProps {
   onStationSelect?: (station: MapStation) => void;
   /** 聚焦单站点的相机飞镜目标（如搜索或点选某个地点） */
   focusStationId?: string | null;
+  /** 用户在地图上串联的本次行程停靠站点顺序（实时绘制轨迹线与序号圆标） */
+  tripStopIds?: string[];
   /** 紧凑微缩模式（嵌入详情抽屉时开启，隐藏站点反查弹窗并精简控件） */
   compact?: boolean;
   /** 隐藏底部默认提示条（主页已有顶部搜索引导时可设为 true） */
@@ -90,6 +93,7 @@ export function JapanPassMap({
   selectedStationId,
   onStationSelect,
   focusStationId,
+  tripStopIds = [],
   compact = false,
   hideBottomHint = false,
   legendPosition = 'top-left',
@@ -283,6 +287,60 @@ export function JapanPassMap({
     };
   }, [selectedPassIds.length, activeStationSet, effectiveSelectedStationId]);
 
+  // 3b. Build user's multi-stop itinerary trajectory & numbered pins GeoJSON
+  const { tripRouteGeoJson, tripStopsGeoJson } = useMemo(() => {
+    const legs = buildLegsFromStopSequence(tripStopIds);
+    const routeFeatures: Feature[] = legs
+      .filter((l) => l.pathCoords.length >= 2)
+      .map((l, idx) => ({
+        type: 'Feature',
+        properties: {
+          legIndex: idx + 1,
+          label: `${l.fromName} → ${l.toName}`,
+        },
+        geometry: {
+          type: 'LineString',
+          coordinates: l.pathCoords,
+        },
+      }));
+
+    // Deduplicate station coordinate order while preserving stop numbers (e.g. "1,6" if revisited)
+    const stopIndexMap = new Map<string, number[]>();
+    tripStopIds.forEach((sid, i) => {
+      const list = stopIndexMap.get(sid) ?? [];
+      list.push(i + 1);
+      stopIndexMap.set(sid, list);
+    });
+
+    const stopFeatures: Feature[] = [];
+    for (const [sid, indices] of stopIndexMap.entries()) {
+      const st = STATION_BY_ID[sid];
+      if (!st) continue;
+      stopFeatures.push({
+        type: 'Feature',
+        properties: {
+          stationId: sid,
+          badge: indices.length > 2 ? `${indices[0]}…` : indices.join('·'),
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: st.coords,
+        },
+      });
+    }
+
+    return {
+      tripRouteGeoJson: {
+        type: 'FeatureCollection',
+        features: routeFeatures,
+      } as FeatureCollection,
+      tripStopsGeoJson: {
+        type: 'FeatureCollection',
+        features: stopFeatures,
+      } as FeatureCollection,
+    };
+  }, [tripStopIds]);
+
   // 4. Initialize MapLibre GL JS instance once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -327,6 +385,14 @@ export function JapanPassMap({
       map.addSource('stations', {
         type: 'geojson',
         data: stationsGeoJson,
+      });
+      map.addSource('trip-route', {
+        type: 'geojson',
+        data: tripRouteGeoJson,
+      });
+      map.addSource('trip-stops', {
+        type: 'geojson',
+        data: tripStopsGeoJson,
       });
 
       // Layer 1: Faint national railway skeleton
@@ -433,6 +499,31 @@ export function JapanPassMap({
           'line-width': ['interpolate', ['linear'], ['zoom'], 4, 3.2, 9, 4.6],
           'line-dasharray': [4, 1.6, 1.2, 1.6],
           'line-offset': ['get', 'offset'],
+          'line-opacity': 0.95,
+        },
+      });
+
+      // Layer 6b: User's multi-stop itinerary trajectory (crisp white casing + vermilion dashed route)
+      map.addLayer({
+        id: 'trip-route-casing',
+        type: 'line',
+        source: 'trip-route',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#FFFFFF',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4, 5.5, 9, 7.5],
+          'line-opacity': 0.92,
+        },
+      });
+      map.addLayer({
+        id: 'trip-route-line',
+        type: 'line',
+        source: 'trip-route',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#C9402C',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.8, 9, 4.0],
+          'line-dasharray': [2.4, 1.8],
           'line-opacity': 0.95,
         },
       });
@@ -770,6 +861,33 @@ export function JapanPassMap({
         },
       });
 
+      // Layer 9: Numbered itinerary stop pins (always visible on top of station dots)
+      map.addLayer({
+        id: 'trip-stops-circle',
+        type: 'circle',
+        source: 'trip-stops',
+        paint: {
+          'circle-radius': 10,
+          'circle-color': '#C9402C',
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': 2.2,
+        },
+      });
+      map.addLayer({
+        id: 'trip-stops-label',
+        type: 'symbol',
+        source: 'trip-stops',
+        layout: {
+          'text-field': ['get', 'badge'],
+          'text-size': 10.5,
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': '#FFFFFF',
+        },
+      });
+
       // Interactive hover on corridors
       const interactiveLineLayers = [
         'active-pass-included',
@@ -885,7 +1003,20 @@ export function JapanPassMap({
     (map.getSource('stations') as maplibregl.GeoJSONSource | undefined)?.setData(
       stationsGeoJson
     );
-  }, [mapReady, activeLinesGeoJson, excludedLinesGeoJson, stationsGeoJson]);
+    (map.getSource('trip-route') as maplibregl.GeoJSONSource | undefined)?.setData(
+      tripRouteGeoJson
+    );
+    (map.getSource('trip-stops') as maplibregl.GeoJSONSource | undefined)?.setData(
+      tripStopsGeoJson
+    );
+  }, [
+    mapReady,
+    activeLinesGeoJson,
+    excludedLinesGeoJson,
+    stationsGeoJson,
+    tripRouteGeoJson,
+    tripStopsGeoJson,
+  ]);
 
   // 6. Toggle excluded warning layer visibility
   useEffect(() => {

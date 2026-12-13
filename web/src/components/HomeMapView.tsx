@@ -12,6 +12,10 @@ import {
   ChevronRight,
   Compass,
   Sparkles,
+  Route,
+  Plus,
+  Trash2,
+  Calculator,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -28,6 +32,11 @@ import {
 } from '../data/map-topology';
 import { getPassesCoveringStation } from '../data/pass-map-coverage';
 import {
+  MAP_STOP_PRESETS,
+  buildLegsFromStopSequence,
+  evaluateCustomStationTrip,
+} from '../data/station-trip-engine';
+import {
   EXPRESS_POLICY_LABELS,
   type PassItem,
   type RegionId,
@@ -39,7 +48,8 @@ export type MapPanelContext =
   | { kind: 'none' }
   | { kind: 'station'; stationId: string }
   | { kind: 'search'; query: string }
-  | { kind: 'passes'; title: string; passIds: string[] };
+  | { kind: 'passes'; title: string; passIds: string[] }
+  | { kind: 'trip' };
 
 interface HomeMapViewProps {
   currency: 'JPY' | 'CNY';
@@ -48,12 +58,21 @@ interface HomeMapViewProps {
   mapPassIds: string[];
   /** 外部控制的弹出面板状态（支持从 Tab B 或省钱算账跳回主页时直接弹出） */
   panelContext: MapPanelContext;
+  /** 用户在地图上串联的行程停靠站点顺序（与 Tab 3 双向同步） */
+  tripStopIds: string[];
+  tripDays: number;
+  onAddTripStop: (stationId: string) => void;
+  onRemoveTripStopAt: (index: number) => void;
+  onClearTripStops: () => void;
+  onSetTripStops: (stopIds: string[], days?: number) => void;
+  onSetTripDays: (days: number) => void;
   onSetPanelContext: (ctx: MapPanelContext) => void;
   onSetMapPassIds: (ids: string[]) => void;
   onToggleMapPass: (passId: string) => void;
   onInspectPass: (pass: PassItem) => void;
   onComparePasses: (passIds: string[]) => void;
   onGoToAllPasses: () => void;
+  onGoToSavingsTab: () => void;
 }
 
 const PASS_BY_ID: Record<string, PassItem> = Object.fromEntries(
@@ -102,12 +121,20 @@ export function HomeMapView({
   cnyRate,
   mapPassIds,
   panelContext,
+  tripStopIds,
+  tripDays,
+  onAddTripStop,
+  onRemoveTripStopAt,
+  onClearTripStops,
+  onSetTripStops,
+  onSetTripDays,
   onSetPanelContext,
   onSetMapPassIds,
   onToggleMapPass,
   onInspectPass,
   onComparePasses,
   onGoToAllPasses,
+  onGoToSavingsTab,
 }: HomeMapViewProps) {
   const [inputValue, setInputValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
@@ -268,12 +295,21 @@ export function HomeMapView({
     // If query matches a station cleanly (exact name/alias OR unique station match when no pass name matches directly),
     // fly directly to that station at fine zoom and pop all covering passes!
     const normQ = q.replace(/\s+/g, '').toLowerCase();
-    const exactStation = MAP_STATIONS.find(
-      (st) =>
-        st.name.replace(/\s+/g, '').toLowerCase() === normQ ||
-        st.jaName.replace(/\s+/g, '').toLowerCase() === normQ ||
+    const exactStation = MAP_STATIONS.find((st) => {
+      const fullNorm = st.name.replace(/\s+/g, '').toLowerCase();
+      const shortNorm = st.name
+        .replace(/（.*?）/g, '')
+        .replace(/\s+/g, '')
+        .toLowerCase();
+      const jaNorm = st.jaName.replace(/\s+/g, '').toLowerCase();
+      return (
+        fullNorm === normQ ||
+        shortNorm === normQ ||
+        shortNorm.split('/').some((seg) => seg === normQ) ||
+        jaNorm === normQ ||
         st.aliases?.some((a) => a.replace(/\s+/g, '').toLowerCase() === normQ)
-    );
+      );
+    });
     const directStation =
       exactStation ??
       (stationSuggestions.length === 1 && passSuggestions.length === 0
@@ -340,9 +376,19 @@ export function HomeMapView({
     }
   };
 
+  // Live 572-station itinerary evaluation for map-selected stops
+  const tripLegs = useMemo(
+    () => buildLegsFromStopSequence(tripStopIds),
+    [tripStopIds]
+  );
+  const tripEval = useMemo(
+    () => evaluateCustomStationTrip(tripLegs, tripDays),
+    [tripLegs, tripDays]
+  );
+
   // Compute popped panel data
   const panelData = useMemo(() => {
-    if (panelContext.kind === 'none') return null;
+    if (panelContext.kind === 'none' || panelContext.kind === 'trip') return null;
 
     if (panelContext.kind === 'station') {
       const station = STATION_BY_ID[panelContext.stationId];
@@ -408,7 +454,11 @@ export function HomeMapView({
   const selectedStationId =
     panelContext.kind === 'station' ? panelContext.stationId : null;
 
-  const isPanelOpen = panelData !== null;
+  const isTripPanelOpen = panelContext.kind === 'trip';
+  const isPanelOpen = panelData !== null || isTripPanelOpen;
+
+  const fmtMoney = (jpy: number) =>
+    currency === 'JPY' ? formatJpy(jpy) : formatCny(jpy, cnyRate);
 
   return (
     <div className="relative h-[calc(100vh-56px)] min-h-[560px] w-full overflow-hidden bg-[#EBF0F4]">
@@ -418,6 +468,7 @@ export function HomeMapView({
         activeRegion={activeRegion}
         selectedStationId={selectedStationId}
         focusStationId={selectedStationId}
+        tripStopIds={tripStopIds}
         onStationSelect={handleSelectStation}
         hideBottomHint
         legendPosition="bottom-left"
@@ -703,38 +754,357 @@ export function HomeMapView({
         </div>
       </div>
 
-      {/* Gentle Onboarding Prompt (only visible before user clicks a place or searches) */}
+      {/* Gentle Onboarding Prompt OR Live Trip Summary Pill (when right panel is closed) */}
       <AnimatePresence>
-        {!isPanelOpen && mapPassIds.length === 0 && (
+        {!isPanelOpen && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.22 }}
-            className="pointer-events-none absolute bottom-14 left-2.5 right-[60px] z-10 sm:bottom-12 sm:left-1/2 sm:right-auto sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2"
+            className="pointer-events-none absolute bottom-14 left-2.5 right-[60px] z-10 sm:bottom-12 sm:left-1/2 sm:right-auto sm:w-[calc(100%-2rem)] sm:max-w-xl sm:-translate-x-1/2"
           >
-            <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-[#E7E5E0] bg-white/95 px-4 py-2.5 shadow-lg backdrop-blur-md">
-              <div className="flex items-center gap-2 text-xs font-medium text-[#44403C]">
-                <Compass className="h-4 w-4 shrink-0 text-[#1B365D]" />
-                <span>
-                  点击或放大地图探索 <strong className="text-[#1C1917]">{MAP_STATIONS.length} 个日本车站/景点</strong>，即刻弹出可用通票
-                </span>
+            {tripStopIds.length > 0 ? (
+              <div className="pointer-events-auto flex items-center justify-between gap-2.5 rounded-2xl border border-[#C9402C]/30 bg-white/96 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => onSetPanelContext({ kind: 'trip' })}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-medium text-[#44403C]"
+                >
+                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#C9402C] text-[11px] font-extrabold text-white">
+                    {tripStopIds.length}
+                  </span>
+                  <span className="truncate">
+                    我的行程已串{' '}
+                    <strong className="text-[#1C1917]">
+                      {tripStopIds.length} 站
+                    </strong>
+                    {tripEval.cashTotalJpy > 0 && (
+                      <>
+                        {' '}
+                        · 单买约{' '}
+                        <strong className="text-[#1B365D]">
+                          {fmtMoney(tripEval.cashTotalJpy)}
+                        </strong>
+                        {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 && (
+                          <span className="ml-1 font-bold text-emerald-700">
+                            （省 {fmtMoney(tripEval.bestPlan.savingJpy)}）
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSetPanelContext({ kind: 'trip' })}
+                  className="shrink-0 rounded-full bg-[#C9402C] px-3 py-1 text-xs font-bold text-white transition hover:bg-[#AD3322]"
+                >
+                  看最优通票
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onGoToAllPasses}
-                className="shrink-0 text-xs font-bold text-[#1B365D] hover:underline"
-              >
-                全部 77 款 →
-              </button>
-            </div>
+            ) : (
+              mapPassIds.length === 0 && (
+                <div className="pointer-events-auto flex items-center justify-between gap-2.5 rounded-2xl border border-[#E7E5E0] bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
+                  <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-[#44403C]">
+                    <Compass className="h-4 w-4 shrink-0 text-[#1B365D]" />
+                    <span className="truncate">
+                      点击或放大探索{' '}
+                      <strong className="text-[#1C1917]">
+                        {MAP_STATIONS.length} 个日本车站/景点
+                      </strong>
+                      ，即刻弹出可用通票
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSetPanelContext({ kind: 'trip' })}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#C9402C]/10 px-2.5 py-1 text-[11px] font-bold text-[#C9402C] transition hover:bg-[#C9402C] hover:text-white"
+                    >
+                      <Route className="h-3 w-3" />
+                      连线算账
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onGoToAllPasses}
+                      className="hidden text-xs font-bold text-[#1B365D] hover:underline sm:inline-block"
+                    >
+                      全部 77 款 →
+                    </button>
+                  </div>
+                </div>
+              )
+            )}
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Pop-Out Map Trip Builder & Real-Time Pass Optimizer Panel */}
+      <AnimatePresence>
+        {isTripPanelOpen && (
+          <motion.aside
+            initial={{ opacity: 0, x: 40 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 40 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+            className="absolute bottom-3 left-3 right-3 z-30 flex max-h-[60vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[404px]"
+          >
+            {/* Trip Panel Header */}
+            <div className="flex items-start justify-between gap-2 border-b border-[#E7E5E0] bg-[#FAF9F6] px-4 py-3.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#C9402C] text-white">
+                    <Route className="h-3.5 w-3.5" />
+                  </span>
+                  <h2 className="text-[15px] font-extrabold text-[#1C1917]">
+                    我的地图行程连线（{tripStopIds.length} 站）
+                  </h2>
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#78716C]">
+                  按 1 位成人实时估算全 572 站单程票价并推荐最优通票
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {tripStopIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearTripStops();
+                      onSetMapPassIds([]);
+                    }}
+                    className="rounded-full px-2 py-1 text-[11px] font-semibold text-[#78716C] transition hover:bg-rose-50 hover:text-[#C9402C]"
+                  >
+                    清空
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSetPanelContext({ kind: 'none' })}
+                  aria-label="关闭行程面板"
+                  className="rounded-full border border-[#E7E5E0] bg-white p-1.5 text-[#57534E] transition hover:text-[#1C1917]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Days selector */}
+            <div className="flex items-center justify-between gap-2 border-b border-[#F1EFEA] bg-white px-4 py-2">
+              <span className="text-[11px] font-semibold text-[#57534E]">
+                行程天数
+              </span>
+              <div className="inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
+                {[2, 3, 5, 7, 10, 14].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => onSetTripDays(d)}
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                      tripDays === d
+                        ? 'bg-[#1B365D] text-white'
+                        : 'text-[#78716C] hover:text-[#1C1917]'
+                    }`}
+                  >
+                    {d}日
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+              {/* Verdict Card when >= 2 stops */}
+              {tripLegs.length > 0 && (
+                <div className="overflow-hidden rounded-xl bg-[#1B365D] p-3.5 text-white shadow-sm">
+                  <div className="flex items-center justify-between text-[11px] text-white/75">
+                    <span className="inline-flex items-center gap-1">
+                      <Calculator className="h-3.5 w-3.5" />
+                      1 人成人最优省钱结论
+                    </span>
+                    {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 && (
+                      <span className="rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-extrabold text-[#1C1917]">
+                        立省 {fmtMoney(tripEval.bestPlan.savingJpy)}
+                      </span>
+                    )}
+                  </div>
+
+                  {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 ? (
+                    <>
+                      <div className="mt-1.5 text-sm font-extrabold leading-snug">
+                        {tripEval.bestPlan.passes.map((p) => p.name).join(' + ')}
+                      </div>
+                      <div className="mt-2 flex items-baseline justify-between rounded-lg bg-white/10 px-3 py-2 text-xs">
+                        <div>
+                          <span className="text-white/70">用券总计 </span>
+                          <strong className="text-base font-extrabold">
+                            {fmtMoney(tripEval.bestPlan.totalCostJpy)}
+                          </strong>
+                        </div>
+                        <div className="text-right text-[11px] text-white/75">
+                          全单买 {fmtMoney(tripEval.cashTotalJpy)} · 覆盖{' '}
+                          {tripEval.bestPlan.coveredLegCount}/
+                          {tripEval.bestPlan.totalLegCount} 段
+                        </div>
+                      </div>
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSetMapPassIds(
+                              tripEval.bestPlan!.passes.map((p) => p.id)
+                            )
+                          }
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-3 py-1.5 text-[11px] font-bold text-[#1B365D] transition hover:bg-[#FAF9F6]"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          在地图叠加推荐通票
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onGoToSavingsTab}
+                          className="rounded-lg border border-white/25 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-white/20"
+                        >
+                          详细账单 →
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="mt-1.5">
+                      <div className="text-xs font-extrabold text-amber-300">
+                        当前路线直接单买 / 刷 IC 卡更省钱！
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-white/80">
+                        单买总计约 {fmtMoney(tripEval.cashTotalJpy)}
+                        ，买通票反而不划算。继续点选更多远途景点即可实时重算。
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Ordered Stops + Per-Leg Coverage */}
+              {tripStopIds.length > 0 ? (
+                <div className="rounded-xl border border-[#E7E5E0] bg-[#FAF9F6] p-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#1C1917]">
+                      行程停靠顺序（点击地图或搜索继续加站）
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#57534E]">
+                      单买 {fmtMoney(tripEval.cashTotalJpy)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {tripStopIds.map((sid, idx) => {
+                      const st = STATION_BY_ID[sid];
+                      if (!st) return null;
+                      const leg = tripLegs[idx];
+                      const legStatus =
+                        tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0
+                          ? tripEval.bestPlan.legBreakdown[idx]
+                          : undefined;
+
+                      return (
+                        <div key={`${sid}-${idx}`}>
+                          <div className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-inset ring-[#E7E5E0]">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C9402C] font-mono text-[10px] font-extrabold text-white">
+                                {idx + 1}
+                              </span>
+                              <span className="truncate text-xs font-bold text-[#1C1917]">
+                                {st.name}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveTripStopAt(idx)}
+                              aria-label={`移除第 ${idx + 1} 站 ${st.name}`}
+                              className="rounded-full p-1 text-[#A8A29E] transition hover:bg-rose-50 hover:text-[#C9402C]"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+
+                          {leg && (
+                            <div className="my-1 ml-3 flex items-center justify-between gap-2 border-l-2 border-dashed border-[#D6D3CD] pl-3 text-[10px] text-[#78716C]">
+                              <span className="truncate">
+                                {leg.modeLabel} · 约 {leg.distanceKm} km · 单买{' '}
+                                <strong className="text-[#44403C]">
+                                  {fmtMoney(leg.oneWayJpy)}
+                                </strong>
+                              </span>
+                              {legStatus && (
+                                <span
+                                  className={`shrink-0 rounded px-1.5 py-0.5 font-bold ${
+                                    legStatus.status === 'included'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : legStatus.status === 'surcharge'
+                                        ? 'bg-amber-50 text-amber-800'
+                                        : 'bg-[#F5F3EF] text-[#78716C]'
+                                  }`}
+                                >
+                                  {legStatus.status === 'included'
+                                    ? '通票全包'
+                                    : legStatus.status === 'surcharge'
+                                      ? `补券 ${fmtMoney(legStatus.surchargeJpy)}`
+                                      : '需单买'}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-[#D6D3CD] bg-[#FAF9F6] p-4 text-center text-xs text-[#78716C]">
+                  尚未添加行程站点。你可以在地图上点选任意城市/景区并点「+ 加入本次行程」，或直接载入下方经典景区串联模板：
+                </div>
+              )}
+
+              {/* 1-Click Scenic Multi-Stop Presets */}
+              <div>
+                <div className="mb-1.5 flex items-center gap-1 text-[11px] font-bold text-[#57534E]">
+                  <Sparkles className="h-3.5 w-3.5 text-[#C9402C]" />
+                  一键试算经典景区多站连线
+                </div>
+                <div className="space-y-1.5">
+                  {MAP_STOP_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        onSetTripStops(preset.stopIds, preset.tripDays);
+                        const legs = buildLegsFromStopSequence(preset.stopIds);
+                        const ev = evaluateCustomStationTrip(legs, preset.tripDays);
+                        if (ev.bestPlan && ev.bestPlan.savingJpy > 0) {
+                          onSetMapPassIds(ev.bestPlan.passes.map((p) => p.id));
+                        } else {
+                          onSetMapPassIds([]);
+                        }
+                      }}
+                      className="flex w-full flex-col rounded-xl border border-[#E7E5E0] bg-white px-3 py-2 text-left transition hover:border-[#1B365D]/45 hover:bg-[#FAF9F6]"
+                    >
+                      <span className="text-xs font-bold text-[#1C1917]">
+                        {preset.name}
+                      </span>
+                      <span className="mt-0.5 line-clamp-1 text-[11px] text-[#78716C]">
+                        {preset.subtitle}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </motion.aside>
         )}
       </AnimatePresence>
 
       {/* Pop-Out Matching Passes Panel (Desktop: Right Floating Sheet; Mobile: Bottom Sheet) */}
       <AnimatePresence>
-        {isPanelOpen && panelData && (
+        {!isTripPanelOpen && panelData && (
           <motion.aside
             initial={{ opacity: 0, x: 40, y: 0 }}
             animate={{ opacity: 1, x: 0, y: 0 }}
@@ -784,6 +1154,36 @@ export function HomeMapView({
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {/* Add-to-Trip Action Strip (only when viewing a specific station) */}
+            {panelContext.kind === 'station' && (
+              <div className="flex items-center justify-between gap-2 border-b border-[#F1EFEA] bg-white px-4 py-2">
+                <button
+                  type="button"
+                  onClick={() => onAddTripStop(panelContext.stationId)}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#C9402C] px-3 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-[#AD3322]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {tripStopIds.includes(panelContext.stationId)
+                    ? '再加一站（往返/重访）'
+                    : '加入本次行程连线'}
+                </button>
+                {tripStopIds.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onSetPanelContext({ kind: 'trip' })}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B365D] hover:underline"
+                  >
+                    <Route className="h-3.5 w-3.5" />
+                    查看行程 ({tripStopIds.length}站) →
+                  </button>
+                ) : (
+                  <span className="text-[10px] text-[#A8A29E]">
+                    串联多站自动算最省钱通票
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Active Drawn Pass Chips Bar */}
             {overlaidPasses.length > 0 && (

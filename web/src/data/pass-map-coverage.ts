@@ -424,6 +424,7 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
       'private-kishi-wakayama',
       'jrw-kinosaki-tango',
       'jrw-chizu',
+      'jrw-okayama-kurashiki',
       'jr-seto-ohashi',
     ],
     excludedWarning: ['shink-tokaido-kyoto-osaka'],

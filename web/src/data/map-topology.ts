@@ -1233,6 +1233,13 @@ export const MAP_CORRIDORS: MapCorridor[] = [
     stationIds: ['okayama', 'kurashiki', 'yonago'],
   },
   {
+    id: 'jrw-okayama-kurashiki',
+    name: 'JR 山阳本线冈山—仓敷区间（冈山—仓敷美观地区）',
+    operator: 'JR 西日本',
+    mode: 'jr',
+    stationIds: ['okayama', 'kurashiki'],
+  },
+  {
     id: 'jrw-sanyo-local',
     name: 'JR 山阳在来线 & 吴线（冈山—仓敷—福山鞆之浦—尾道—三原—忠海兔子岛—竹原—吴市—广岛—宫岛口—岩国锦带桥—德山—新山口—汤田温泉—下关）',
     operator: 'JR 西日本',
