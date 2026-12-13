@@ -25,6 +25,8 @@ import {
   Clock,
   AlertTriangle,
   Gift,
+  TrainFront,
+  MousePointerClick,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -41,6 +43,10 @@ import {
 } from '../data/map-topology';
 import { getPassesCoveringStation } from '../data/pass-map-coverage';
 import { getPassPerks } from '../data/pass-perks';
+import {
+  getStationLines,
+  getStationOperators,
+} from '../data/operator-meta';
 import {
   MAP_STOP_PRESETS,
   buildLegsFromStopSequence,
@@ -225,6 +231,7 @@ export function HomeMapView({
   const [activeIdx, setActiveIdx] = useState(-1);
   const [activeRegion, setActiveRegion] = useState<RegionId | 'all'>('all');
   const [spotFilter, setSpotFilter] = useState<MapSpotFilter>('all');
+  const [quickPinMode, setQuickPinMode] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -351,13 +358,20 @@ export function HomeMapView({
     if (panelContext.kind !== 'none') {
       setIsFocused(false);
     }
+    if (panelContext.kind !== 'trip') {
+      setQuickPinMode(false);
+    }
   }, [panelContext]);
 
-  // Action: pick a station on the map or from autocomplete -> fly to it & pop matching passes!
+  // Action: pick a station on the map or from autocomplete -> quick-add if quickPinMode is ON, else pop passes!
   const handleSelectStation = (station: MapStation) => {
     lastCommitAtRef.current = Date.now();
     setIsFocused(false);
     inputRef.current?.blur();
+    if (quickPinMode && panelContext.kind === 'trip') {
+      onAddTripStop(station.id);
+      return;
+    }
     onSetPanelContext({ kind: 'station', stationId: station.id });
     // Keep overlaid passes if user already overlaid something covering this station;
     // otherwise keep map focused cleanly on the station until they click a pass to draw it
@@ -598,7 +612,7 @@ export function HomeMapView({
                 setIsFocused(true);
               }}
               onKeyDown={handleKeyDown}
-              placeholder={`搜 ${MAP_STATIONS.length} 个日本景区、寺社、温泉、车站或通票… 如 清水寺、迪士尼、上高地、筑地`}
+              placeholder={`搜 ${MAP_STATIONS.length} 站景点、车站或通票… 如 清水寺、箱根、白川乡`}
               className="w-full min-w-0 bg-transparent py-1 text-sm text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none"
             />
 
@@ -721,6 +735,17 @@ export function HomeMapView({
                                     {matchedAlias}
                                   </span>
                                 )}
+                                {getStationOperators(st.id)
+                                  .slice(0, 2)
+                                  .map((op) => (
+                                    <span
+                                      key={op.shortName}
+                                      className="hidden shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold text-white sm:inline-block"
+                                      style={{ backgroundColor: op.color }}
+                                    >
+                                      {op.shortName}
+                                    </span>
+                                  ))}
                                 <span className="truncate text-[11px] text-[#A8A29E]">
                                   {st.jaName}
                                 </span>
@@ -815,7 +840,7 @@ export function HomeMapView({
           </AnimatePresence>
 
           {/* Compact Region Jump Pills right under search bar */}
-          <div className="no-scrollbar mt-2 flex items-center justify-start gap-1.5 overflow-x-auto pb-0.5 sm:justify-center">
+          <div className="no-scrollbar mt-2 flex items-center justify-start gap-1.5 overflow-x-auto pb-0.5 pr-4 [mask-image:linear-gradient(to_right,black_90%,transparent)] sm:justify-center sm:pr-0 sm:[mask-image:none]">
             {REGION_JUMP_CHIPS.map((chip) => {
               const active =
                 activeRegion === chip.region &&
@@ -843,7 +868,7 @@ export function HomeMapView({
           </div>
 
           {/* Scenic Category Spotlight Filter Layer Strip */}
-          <div className="no-scrollbar mt-1.5 flex items-center justify-start gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:justify-center sm:overflow-visible">
+          <div className="no-scrollbar mt-1.5 flex items-center justify-start gap-1.5 overflow-x-auto pb-0.5 pr-4 [mask-image:linear-gradient(to_right,black_90%,transparent)] sm:flex-wrap sm:justify-center sm:overflow-visible sm:pr-0 sm:[mask-image:none]">
             {SPOT_FILTER_CHIPS.map((chip) => {
               const active = spotFilter === chip.id;
               const count = SPOT_FILTER_COUNTS[chip.id];
@@ -882,6 +907,22 @@ export function HomeMapView({
               );
             })}
           </div>
+          {/* Active Quick-Pin Mode Banner */}
+          {quickPinMode && isTripPanelOpen && (
+            <div className="mt-2 flex items-center justify-center">
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#C9402C] px-3.5 py-1 text-[11px] font-bold text-white shadow-lg">
+                <MousePointerClick className="h-3.5 w-3.5 shrink-0" />
+                <span>连续选点模式已开启：直接点击地图任意车站即可一路连线</span>
+                <button
+                  type="button"
+                  onClick={() => setQuickPinMode(false)}
+                  className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] hover:bg-white/30"
+                >
+                  完成
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -893,10 +934,10 @@ export function HomeMapView({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.22 }}
-            className="pointer-events-none absolute bottom-14 left-2.5 right-[60px] z-10 sm:bottom-12 sm:left-1/2 sm:right-auto sm:w-[calc(100%-2rem)] sm:max-w-xl sm:-translate-x-1/2"
+            className="pointer-events-none absolute bottom-[68px] left-2.5 right-[60px] z-10 sm:bottom-12 sm:left-1/2 sm:right-auto sm:w-[calc(100%-2rem)] sm:max-w-xl sm:-translate-x-1/2"
           >
             {tripStopIds.length > 0 ? (
-              <div className="pointer-events-auto flex items-center justify-between gap-2.5 rounded-2xl border border-[#C9402C]/30 bg-white/96 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
+              <div className="pointer-events-auto flex items-center justify-between gap-2 rounded-2xl border border-[#C9402C]/30 bg-white/96 px-3 py-2 shadow-lg backdrop-blur-md sm:px-3.5 sm:py-2.5">
                 <button
                   type="button"
                   onClick={() => onSetPanelContext({ kind: 'trip' })}
@@ -906,20 +947,26 @@ export function HomeMapView({
                     {tripStopIds.length}
                   </span>
                   <span className="truncate">
-                    我的行程已串{' '}
+                    <span className="hidden sm:inline">我的行程已串 </span>
                     <strong className="text-[#1C1917]">
                       {tripStopIds.length} 站
                     </strong>
                     {tripEval.cashTotalJpy > 0 && (
                       <>
-                        {' '}
-                        · 单买约{' '}
-                        <strong className="text-[#1B365D]">
-                          {fmtMoney(tripEval.cashTotalJpy)}
-                        </strong>
-                        {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 && (
-                          <span className="ml-1 font-bold text-emerald-700">
-                            （省 {fmtMoney(tripEval.bestPlan.savingJpy)}）
+                        <span className="hidden sm:inline">
+                          {' '}
+                          · 单买约{' '}
+                          <strong className="text-[#1B365D]">
+                            {fmtMoney(tripEval.cashTotalJpy)}
+                          </strong>
+                        </span>
+                        {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 ? (
+                          <span className="ml-1 font-extrabold text-emerald-700">
+                            · 省 {fmtMoney(tripEval.bestPlan.savingJpy)}
+                          </span>
+                        ) : (
+                          <span className="ml-1 font-bold text-[#1B365D] sm:hidden">
+                            · {fmtMoney(tripEval.cashTotalJpy)}
                           </span>
                         )}
                       </>
@@ -929,7 +976,7 @@ export function HomeMapView({
                 <button
                   type="button"
                   onClick={() => onSetPanelContext({ kind: 'trip' })}
-                  className="shrink-0 rounded-full bg-[#C9402C] px-3 py-1 text-xs font-bold text-white transition hover:bg-[#AD3322]"
+                  className="shrink-0 rounded-full bg-[#C9402C] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#AD3322] sm:px-3 sm:text-xs"
                 >
                   看最优通票
                 </button>
@@ -1058,27 +1105,42 @@ export function HomeMapView({
               </div>
             </div>
 
-            {/* Days selector */}
-            <div className="flex items-center justify-between gap-2 border-b border-[#F1EFEA] bg-white px-4 py-2">
-              <span className="text-[11px] font-semibold text-[#57534E]">
-                行程天数
-              </span>
-              <div className="inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
-                {[2, 3, 5, 6, 7, 10, 14].map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => onSetTripDays(d)}
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
-                      tripDays === d
-                        ? 'bg-[#1B365D] text-white'
-                        : 'text-[#78716C] hover:text-[#1C1917]'
-                    }`}
-                  >
-                    {d}日
-                  </button>
-                ))}
+            {/* Days selector & Quick-Pin Mode Toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1EFEA] bg-white px-4 py-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[#57534E]">
+                  天数
+                </span>
+                <div className="inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
+                  {[2, 3, 5, 6, 7, 10, 14].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => onSetTripDays(d)}
+                      className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold transition ${
+                        tripDays === d
+                          ? 'bg-[#1B365D] text-white'
+                          : 'text-[#78716C] hover:text-[#1C1917]'
+                      }`}
+                    >
+                      {d}日
+                    </button>
+                  ))}
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setQuickPinMode((v) => !v)}
+                title="开启后直接点击地图站点即可一路连续加站"
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
+                  quickPinMode
+                    ? 'bg-[#C9402C] text-white shadow-xs'
+                    : 'border border-[#C9402C]/30 bg-rose-50/70 text-[#C9402C] hover:bg-[#C9402C] hover:text-white'
+                }`}
+              >
+                <MousePointerClick className="h-3 w-3" />
+                {quickPinMode ? '连线选点中…' : '点地图加站'}
+              </button>
             </div>
 
             {/* Scrollable Body */}
@@ -1269,11 +1331,22 @@ export function HomeMapView({
 
                           {leg && (
                             <div className="my-1 ml-3 flex items-center justify-between gap-2 border-l-2 border-dashed border-[#D6D3CD] pl-3 text-[10px] text-[#78716C]">
-                              <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                              <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+                                <span>D{leg.day}</span>
+                                {leg.operators[0] && (
+                                  <span
+                                    className="rounded px-1 py-0.2 text-[9px] font-bold text-white"
+                                    style={{
+                                      backgroundColor: leg.operators[0].color,
+                                    }}
+                                  >
+                                    {leg.operators[0].shortName}
+                                  </span>
+                                )}
                                 <span className="truncate">
-                                  D{leg.day} · {leg.modeLabel} ·{' '}
+                                  {leg.modeLabel} ·{' '}
                                   <Clock className="inline h-2.5 w-2.5 align-text-top text-[#78716C]" />{' '}
-                                  {formatDurationZh(leg.durationMinutes)} · 单买{' '}
+                                  {formatDurationZh(leg.durationMinutes)} ·{' '}
                                   <strong className="text-[#44403C]">
                                     {fmtMoney(leg.oneWayJpy)}
                                   </strong>
@@ -1400,35 +1473,90 @@ export function HomeMapView({
               </button>
             </div>
 
-            {/* Add-to-Trip Action Strip (only when viewing a specific station) */}
-            {panelContext.kind === 'station' && (
-              <div className="flex items-center justify-between gap-2 border-b border-[#F1EFEA] bg-white px-4 py-2">
-                <button
-                  type="button"
-                  onClick={() => onAddTripStop(panelContext.stationId)}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#C9402C] px-3 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-[#AD3322]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {tripStopIds.includes(panelContext.stationId)
-                    ? '再加一站（往返/重访）'
-                    : '加入本次行程连线'}
-                </button>
-                {tripStopIds.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => onSetPanelContext({ kind: 'trip' })}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B365D] hover:underline"
-                  >
-                    <Route className="h-3.5 w-3.5" />
-                    查看行程 ({tripStopIds.length}站) →
-                  </button>
-                ) : (
-                  <span className="text-[10px] text-[#A8A29E]">
-                    串联多站自动算最省钱通票
-                  </span>
-                )}
-              </div>
-            )}
+            {/* Add-to-Trip Action Strip + Station Railway Operators & Lines (when viewing a station) */}
+            {panelContext.kind === 'station' && (() => {
+              const stOps = getStationOperators(panelContext.stationId);
+              const stLines = getStationLines(panelContext.stationId);
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2 border-b border-[#F1EFEA] bg-white px-4 py-2">
+                    <button
+                      type="button"
+                      onClick={() => onAddTripStop(panelContext.stationId)}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#C9402C] px-3 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-[#AD3322]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {tripStopIds.includes(panelContext.stationId)
+                        ? '再加一站（往返/重访）'
+                        : '加入本次行程连线'}
+                    </button>
+                    {tripStopIds.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => onSetPanelContext({ kind: 'trip' })}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B365D] hover:underline"
+                      >
+                        <Route className="h-3.5 w-3.5" />
+                        查看行程 ({tripStopIds.length}站) →
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-[#A8A29E]">
+                        串联多站自动算最省钱通票
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Station Railway Company Ownership & Serving Lines */}
+                  {stOps.length > 0 && (
+                    <div className="border-b border-[#F1EFEA] bg-[#FAF9F6]/70 px-4 py-2.5">
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-[#57534E]">
+                        <span className="inline-flex items-center gap-1">
+                          <TrainFront className="h-3.5 w-3.5 text-[#1B365D]" />
+                          进驻铁路 / 交通公司（{stOps.length} 家）
+                        </span>
+                        <span className="text-[10px] font-normal text-[#78716C]">
+                          不同公司通票互不通用
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {stOps.map((op) => (
+                          <span
+                            key={op.shortName}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                            style={{ backgroundColor: op.color }}
+                          >
+                            {op.name}
+                          </span>
+                        ))}
+                      </div>
+                      {stLines.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {stLines.slice(0, 5).map((ln) => (
+                            <span
+                              key={ln.corridorId}
+                              className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#44403C] ring-1 ring-inset ring-[#E7E5E0]"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: ln.operatorColor }}
+                              />
+                              <span className="max-w-[165px] truncate">
+                                {ln.lineName}
+                              </span>
+                            </span>
+                          ))}
+                          {stLines.length > 5 && (
+                            <span className="px-1 py-0.5 text-[10px] text-[#78716C]">
+                              +{stLines.length - 5} 条线
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {/* Active Drawn Pass Chips Bar */}
             {overlaidPasses.length > 0 && (

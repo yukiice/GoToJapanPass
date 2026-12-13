@@ -153,8 +153,12 @@ export function buildItineraryMarkdown({
         : bd.status === 'surcharge'
           ? `⚠️ 需补特急券 ${fmtShort(bd.surchargeJpy)}`
           : '➖ 未覆盖（单买）';
+    const opText =
+      leg.operators.length > 0
+        ? `[${leg.operators.map((o) => o.shortName).join('·')}] `
+        : '';
     lines.push(
-      `| 第 ${leg.day} 天 | ${leg.fromName} → ${leg.toName} | ${leg.modeLabel} | 约 ${formatDurationZh(leg.durationMinutes)} / ${leg.distanceKm} km | ${fareNote} | ${covText} |`
+      `| 第 ${leg.day} 天 | ${leg.fromName} → ${leg.toName} | ${opText}${leg.modeLabel} | 约 ${formatDurationZh(leg.durationMinutes)} / ${leg.distanceKm} km | ${fareNote} | ${covText} |`
     );
   });
 

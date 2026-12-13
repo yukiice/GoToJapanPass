@@ -193,6 +193,11 @@ export function PrintableTripSheet({
                       {leg.fromName} → {leg.toName}
                     </td>
                     <td className="px-2 py-1.5 text-[#57534E]">
+                      {leg.operators.length > 0 && (
+                        <strong className="mr-1 text-[#1C1917]">
+                          [{leg.operators.map((o) => o.shortName).join('·')}]
+                        </strong>
+                      )}
                       {leg.modeLabel}（约 {formatDurationZh(leg.durationMinutes)} /{' '}
                       {leg.distanceKm}km）
                     </td>

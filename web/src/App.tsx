@@ -62,9 +62,13 @@ import {
 import {
   buildShareTripUrl,
   loadPersistedTripState,
+  loadSavedDrafts,
   parseShareStateFromUrl,
   savePersistedTripState,
+  saveSavedDrafts,
+  type SavedTripDraft,
 } from './utils/trip-storage';
+import { getPassPerks } from './data/pass-perks';
 import { buildItineraryMarkdown } from './utils/trip-export';
 import { PrintableTripSheet } from './components/PrintableTripSheet';
 
@@ -164,6 +168,9 @@ export default function App() {
   const [fareOverrides, setFareOverrides] = useState<Record<string, number>>(
     initialHydration.fareOverrides
   );
+  const [savedDrafts, setSavedDrafts] = useState<SavedTripDraft[]>(() =>
+    loadSavedDrafts()
+  );
 
   // Tab B (All Passes) two-stage search & filters
   const [inputValue, setInputValue] = useState('');
@@ -177,6 +184,8 @@ export default function App() {
   const [onlyExpressIncluded, setOnlyExpressIncluded] = useState(false);
   const [onlyBudget, setOnlyBudget] = useState(false);
   const [onlyUpdated, setOnlyUpdated] = useState(false);
+  const [onlyWithPerks, setOnlyWithPerks] = useState(false);
+  const [onlyDigitalQr, setOnlyDigitalQr] = useState(false);
   const [isFilterTrayOpen, setIsFilterTrayOpen] = useState(false);
 
   const [sortBy, setSortBy] = useState<SortOption>('popular');
@@ -349,6 +358,61 @@ export default function App() {
     pushToast('已恢复全部路段默认参考票价', 'info');
   }, [pushToast]);
 
+  const handleSaveTripDraft = useCallback(
+    (customName?: string) => {
+      if (tripStops.length === 0) return;
+      const firstSt = STATION_BY_ID[tripStops[0].stationId];
+      const lastSt = STATION_BY_ID[tripStops[tripStops.length - 1].stationId];
+      const firstName = firstSt
+        ? firstSt.name.replace(/（.*?）/g, '').trim()
+        : '行程';
+      const lastName = lastSt
+        ? lastSt.name.replace(/（.*?）/g, '').trim()
+        : '';
+      const defaultName =
+        customName?.trim() ||
+        `${firstName}${lastName && lastName !== firstName ? `→${lastName}` : ''} ${tripDays}日`;
+
+      const draft: SavedTripDraft = {
+        id: `draft-${Date.now()}`,
+        name: defaultName,
+        stops: tripStops.map((s) => ({ ...s })),
+        tripDays,
+        fareOverrides: { ...fareOverrides },
+        updatedAt: Date.now(),
+      };
+      setSavedDrafts((prev) => {
+        const next = [draft, ...prev].slice(0, 8);
+        saveSavedDrafts(next);
+        return next;
+      });
+      pushToast(`已保存到草稿箱：「${defaultName}」`, 'success');
+    },
+    [tripStops, tripDays, fareOverrides, pushToast]
+  );
+
+  const handleLoadTripDraft = useCallback(
+    (draft: SavedTripDraft) => {
+      setTripStops(draft.stops.map((s) => ({ ...s })));
+      setTripDays(draft.tripDays);
+      setFareOverrides({ ...draft.fareOverrides });
+      pushToast(`已切换至草稿方案：「${draft.name}」`, 'success');
+    },
+    [pushToast]
+  );
+
+  const handleDeleteTripDraft = useCallback(
+    (draftId: string) => {
+      setSavedDrafts((prev) => {
+        const next = prev.filter((d) => d.id !== draftId);
+        saveSavedDrafts(next);
+        return next;
+      });
+      pushToast('已删除草稿方案', 'info');
+    },
+    [pushToast]
+  );
+
   const handleShareTrip = useCallback(
     async (explicitPassIds?: string[]) => {
       const url = buildShareTripUrl({
@@ -511,6 +575,15 @@ export default function App() {
       if (onlyUpdated && !pass.updateTag) {
         return false;
       }
+      if (onlyWithPerks && !getPassPerks(pass.id)) {
+        return false;
+      }
+      if (
+        onlyDigitalQr &&
+        !pass.ticketFormats.some((f) => /电子|QR|二维码|手机/i.test(f))
+      ) {
+        return false;
+      }
       return true;
     });
   }, [
@@ -520,6 +593,8 @@ export default function App() {
     onlyExpressIncluded,
     onlyBudget,
     onlyUpdated,
+    onlyWithPerks,
+    onlyDigitalQr,
   ]);
 
   // Tab B autocomplete suggestions
@@ -621,7 +696,9 @@ export default function App() {
     (selectedCategory !== 'all' ? 1 : 0) +
     (onlyExpressIncluded ? 1 : 0) +
     (onlyBudget ? 1 : 0) +
-    (onlyUpdated ? 1 : 0);
+    (onlyUpdated ? 1 : 0) +
+    (onlyWithPerks ? 1 : 0) +
+    (onlyDigitalQr ? 1 : 0);
 
   const hasAnyFilter =
     committedQuery.trim() !== '' ||
@@ -646,6 +723,8 @@ export default function App() {
     setOnlyExpressIncluded(false);
     setOnlyBudget(false);
     setOnlyUpdated(false);
+    setOnlyWithPerks(false);
+    setOnlyDigitalQr(false);
   };
 
   const toggleCompare = (passId: string) => {
@@ -1058,8 +1137,8 @@ export default function App() {
                     onKeyDown={handleSearchKeyDown}
                     placeholder={
                       activeScenario
-                        ? '输入关键词后按 Enter 或点搜索，进一步缩小范围…'
-                        : '输入目的地、线路或通票联想，回车或点搜索筛选… 如 河口湖、白川乡、小田急'
+                        ? '输入关键词后按 Enter 进一步筛选…'
+                        : '搜目的地、线路或通票… 如 河口湖、白川乡、小田急'
                     }
                     className="w-full min-w-0 bg-transparent py-1 text-sm text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none sm:text-[15px]"
                   />
@@ -1339,7 +1418,7 @@ export default function App() {
 
           {/* Region Underline Tabs */}
           <div className="sticky top-14 z-20 border-b border-[#E7E5E0] bg-[#FAF9F6]/95 backdrop-blur-md">
-            <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-0.5 overflow-x-auto px-4 sm:px-6">
+            <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-0.5 overflow-x-auto px-4 pr-8 [mask-image:linear-gradient(to_right,black_92%,transparent)] sm:px-6 xl:pr-6 xl:[mask-image:none]">
               <button
                 type="button"
                 onClick={() => setSelectedRegion('all')}
@@ -1587,6 +1666,17 @@ export default function App() {
                               toggle: () => setOnlyBudget((v) => !v),
                             },
                             {
+                              label: '含景点免票/福利',
+                              active: onlyWithPerks,
+                              toggle: () => setOnlyWithPerks((v) => !v),
+                              accent: true,
+                            },
+                            {
+                              label: '手机电子票 / QR',
+                              active: onlyDigitalQr,
+                              toggle: () => setOnlyDigitalQr((v) => !v),
+                            },
+                            {
                               label: '2025–2026 调价/改版',
                               active: onlyUpdated,
                               toggle: () => setOnlyUpdated((v) => !v),
@@ -1727,6 +1817,10 @@ export default function App() {
               tripStops={tripStops}
               tripDays={tripDays}
               fareOverrides={fareOverrides}
+              savedDrafts={savedDrafts}
+              onSaveDraft={handleSaveTripDraft}
+              onLoadDraft={handleLoadTripDraft}
+              onDeleteDraft={handleDeleteTripDraft}
               onAddTripStop={handleAddTripStop}
               onRemoveTripStopAt={handleRemoveTripStopAt}
               onUpdateTripStopDay={handleUpdateTripStopDay}

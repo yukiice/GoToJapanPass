@@ -31,6 +31,8 @@ import {
   Gift,
   Users,
   RefreshCw,
+  FolderHeart,
+  Save,
 } from 'lucide-react';
 import { formatCny, formatJpy } from '../data';
 import {
@@ -51,6 +53,8 @@ import {
 } from '../data/station-trip-engine';
 import { getPassBookingGuide } from '../data/booking-channels';
 import { getCombinedPlanPerks } from '../data/pass-perks';
+import { getStationOperators } from '../data/operator-meta';
+import type { SavedTripDraft } from '../utils/trip-storage';
 
 function getActivationWindows(plan: unknown): PassActivationWindow[] {
   if (
@@ -75,6 +79,10 @@ interface TripSavingsViewProps {
   tripStops: TripStop[];
   tripDays: number;
   fareOverrides: Record<string, number>;
+  savedDrafts: SavedTripDraft[];
+  onSaveDraft: (customName?: string) => void;
+  onLoadDraft: (draft: SavedTripDraft) => void;
+  onDeleteDraft: (draftId: string) => void;
   onAddTripStop: (stationId: string) => void;
   onRemoveTripStopAt: (index: number) => void;
   onUpdateTripStopDay: (index: number, day: number) => void;
@@ -113,6 +121,10 @@ export function TripSavingsView({
   tripStops,
   tripDays,
   fareOverrides,
+  savedDrafts,
+  onSaveDraft,
+  onLoadDraft,
+  onDeleteDraft,
   onAddTripStop,
   onRemoveTripStopAt,
   onUpdateTripStopDay,
@@ -388,14 +400,14 @@ export function TripSavingsView({
       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
       className="space-y-5"
     >
-      {/* Mode Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5E0] bg-white px-4 py-3 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)]">
-        <div className="relative inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-1">
+      {/* Mode Switcher & Compact Controls Bar (never leaves orphan 3rd row on desktop) */}
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-[#E7E5E0] bg-white px-4 py-3 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)] xl:flex-row xl:items-center xl:justify-between">
+        <div className="relative inline-flex w-fit rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-1">
           {(
             [
               {
                 id: 'stations',
-                label: `572 站自由选点连线${tripStops.length > 0 ? `（已串 ${tripStops.length} 站）` : ''}`,
+                label: `${MAP_STATIONS.length} 站自由连线${tripStops.length > 0 ? `（${tripStops.length}站）` : ''}`,
                 Icon: Route,
               },
               {
@@ -411,7 +423,7 @@ export function TripSavingsView({
                 key={id}
                 type="button"
                 onClick={() => setPlannerMode(id)}
-                className={`relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
                   active
                     ? 'text-white'
                     : 'text-[#57534E] hover:text-[#1C1917]'
@@ -431,7 +443,7 @@ export function TripSavingsView({
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Optional Family Headcount (defaults strictly to 1 adult) & Live FX Refresh */}
           <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px]">
             <span className="inline-flex items-center gap-1 font-bold text-[#1B365D]">
@@ -570,7 +582,7 @@ export function TripSavingsView({
                   <div>
                     <h2 className="flex items-center gap-2 text-sm font-extrabold text-[#1C1917]">
                       <Search className="h-4 w-4 text-[#1B365D]" />
-                      搜索 572 个日本景区 / 车站，依次加入行程
+                      搜索 {MAP_STATIONS.length} 个日本景区 / 车站，依次加入行程
                     </h2>
                     <p className="mt-0.5 text-xs text-[#78716C]">
                       输入如 清水寺、迪士尼、USJ、河口湖、银山温泉、上高地、富田农场，点选即串联下一站
@@ -598,7 +610,7 @@ export function TripSavingsView({
                       type="text"
                       value={stopQuery}
                       onChange={(e) => setStopQuery(e.target.value)}
-                      placeholder="输入景点或车站名添加停靠站… 如 成田机场、舞滨、清水寺、白川乡"
+                      placeholder="输入景点或车站名加站… 如 清水寺、箱根、白川乡"
                       className="w-full bg-transparent text-sm text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none"
                     />
                     {stopQuery && (
@@ -625,11 +637,26 @@ export function TripSavingsView({
                           }}
                           className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-[#FAF9F6]"
                         >
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
-                            <span className="truncate text-xs font-bold text-[#1C1917]">
-                              {st.name}
-                            </span>
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
+                              <span className="truncate text-xs font-bold text-[#1C1917]">
+                                {st.name}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1 pl-5">
+                              {getStationOperators(st.id)
+                                .slice(0, 3)
+                                .map((op) => (
+                                  <span
+                                    key={op.shortName}
+                                    className="rounded px-1 py-0.2 text-[9px] font-bold text-white"
+                                    style={{ backgroundColor: op.color }}
+                                  >
+                                    {op.shortName}
+                                  </span>
+                                ))}
+                            </div>
                           </div>
                           <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#C9402C]/10 px-2 py-0.5 text-[10px] font-bold text-[#C9402C]">
                             <Plus className="h-3 w-3" />
@@ -678,6 +705,62 @@ export function TripSavingsView({
                       );
                     })}
                   </div>
+                </div>
+
+                {/* Local Saved Trip Drafts Vault (Save & switch multiple plans without losing edits) */}
+                <div className="mt-4 border-t border-[#F1EFEA] pt-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#57534E]">
+                      <FolderHeart className="h-3.5 w-3.5 text-[#1B365D]" />
+                      本地行程草稿箱（可保存多套备选方案随时切换）
+                    </span>
+                    {tripStops.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onSaveDraft()}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#1B365D]/10 px-2.5 py-1 text-[11px] font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
+                      >
+                        <Save className="h-3 w-3" />
+                        存为草稿方案
+                      </button>
+                    )}
+                  </div>
+                  {savedDrafts.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {savedDrafts.map((draft) => (
+                        <div
+                          key={draft.id}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] pl-3 pr-1.5 py-1 text-[11px] font-semibold text-[#1C1917] transition hover:border-[#1B365D]/40 hover:bg-white"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePresetId('');
+                              onLoadDraft(draft);
+                            }}
+                            className="inline-flex items-center gap-1.5 text-left hover:text-[#1B365D]"
+                          >
+                            <span>{draft.name}</span>
+                            <span className="font-mono text-[10px] text-[#78716C]">
+                              {draft.stops.length}站/{draft.tripDays}日
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteDraft(draft.id)}
+                            aria-label={`删除草稿 ${draft.name}`}
+                            className="rounded-full p-0.5 text-[#A8A29E] transition hover:bg-rose-50 hover:text-[#C9402C]"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-[#A8A29E]">
+                      暂无草稿。点击「存为草稿方案」即可将当前路线留底，切换其他模板也不怕覆盖。
+                    </p>
+                  )}
                 </div>
 
                 {/* Trip Days Selector */}
@@ -899,8 +982,19 @@ export function TripSavingsView({
                                 <div className="truncate text-xs font-bold text-[#1C1917]">
                                   {st.name}
                                 </div>
-                                <div className="text-[10px] text-[#78716C]">
-                                  {st.jaName}
+                                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-[#78716C]">
+                                  <span>{st.jaName}</span>
+                                  {getStationOperators(st.id)
+                                    .slice(0, 3)
+                                    .map((op) => (
+                                      <span
+                                        key={op.shortName}
+                                        className="rounded px-1 py-0.2 text-[9px] font-bold text-white"
+                                        style={{ backgroundColor: op.color }}
+                                      >
+                                        {op.shortName}
+                                      </span>
+                                    ))}
                                 </div>
                               </div>
                             </div>
@@ -949,11 +1043,19 @@ export function TripSavingsView({
                             <div className="my-1 ml-4 border-l-2 border-dashed border-[#D6D3CD] pl-4">
                               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#57534E]">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                  <span>
+                                  <span className="inline-flex flex-wrap items-center gap-1">
                                     <span className="font-mono text-[10px] font-bold text-[#78716C]">
                                       D{leg.day}
-                                    </span>{' '}
-                                    ·{' '}
+                                    </span>
+                                    {leg.operators.map((op) => (
+                                      <span
+                                        key={op.shortName}
+                                        className="rounded px-1.5 py-0.2 text-[9.5px] font-bold text-white"
+                                        style={{ backgroundColor: op.color }}
+                                      >
+                                        {op.shortName}
+                                      </span>
+                                    ))}
                                     <strong className="text-[#1B365D]">
                                       {leg.modeLabel}
                                     </strong>{' '}
@@ -1789,7 +1891,7 @@ export function TripSavingsView({
             <table className="w-full min-w-[680px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#E7E5E0] bg-[#FAF9F6]">
-                  <th className="w-32 px-3 py-2.5 text-[11px] font-bold text-[#78716C]">
+                  <th className="sticky left-0 z-10 w-32 bg-[#FAF9F6] px-3 py-2.5 text-[11px] font-bold text-[#78716C] shadow-[2px_0_4px_-2px_rgba(28,25,23,0.08)]">
                     对比维度
                   </th>
                   <th className="px-3 py-2.5 font-extrabold text-[#44403C]">
@@ -1845,7 +1947,7 @@ export function TripSavingsView({
               </thead>
               <tbody className="divide-y divide-[#F1EFEA]">
                 <tr>
-                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-semibold text-[#57534E] shadow-[2px_0_4px_-2px_rgba(28,25,23,0.08)]">
                     {headcountLabel}总支出
                   </td>
                   <td className="px-3 py-2.5 font-mono text-sm font-extrabold text-[#1C1917]">
@@ -1879,7 +1981,7 @@ export function TripSavingsView({
                 </tr>
 
                 <tr>
-                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-semibold text-[#57534E] shadow-[2px_0_4px_-2px_rgba(28,25,23,0.08)]">
                     对比单买差额
                   </td>
                   <td className="px-3 py-2.5 text-[#78716C]">基准（¥0）</td>
@@ -1911,7 +2013,7 @@ export function TripSavingsView({
                 </tr>
 
                 <tr>
-                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-semibold text-[#57534E] shadow-[2px_0_4px_-2px_rgba(28,25,23,0.08)]">
                     建议启用窗口
                   </td>
                   <td className="px-3 py-2.5 text-[#78716C]">
@@ -1946,7 +2048,7 @@ export function TripSavingsView({
                 </tr>
 
                 <tr>
-                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-semibold text-[#57534E] shadow-[2px_0_4px_-2px_rgba(28,25,23,0.08)]">
                     费用明细构成
                   </td>
                   <td className="px-3 py-2.5 text-[#57534E]">
@@ -1974,7 +2076,7 @@ export function TripSavingsView({
                 </tr>
 
                 <tr>
-                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-semibold text-[#57534E] shadow-[2px_0_4px_-2px_rgba(28,25,23,0.08)]">
                     行程覆盖率
                   </td>
                   <td className="px-3 py-2.5 text-[#78716C]">—</td>
@@ -2008,7 +2110,7 @@ export function TripSavingsView({
                 </tr>
 
                 <tr>
-                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2.5 font-semibold text-[#57534E] shadow-[2px_0_4px_-2px_rgba(28,25,23,0.08)]">
                     快捷操作
                   </td>
                   <td className="px-3 py-2.5 text-[11px] text-[#78716C]">

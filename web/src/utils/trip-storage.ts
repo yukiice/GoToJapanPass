@@ -3,7 +3,17 @@ import { STATION_BY_ID } from '../data/map-topology';
 import type { TripStop } from '../data/station-trip-engine';
 
 const STORAGE_KEY = 'gtjp_trip_state_v1';
+const DRAFTS_STORAGE_KEY = 'gtjp_trip_drafts_v1';
 const VALID_PASS_IDS = new Set(ALL_PASSES.map((p) => p.id));
+
+export interface SavedTripDraft {
+  id: string;
+  name: string;
+  stops: TripStop[];
+  tripDays: number;
+  fareOverrides: Record<string, number>;
+  updatedAt: number;
+}
 
 export interface PersistedTripState {
   stops: TripStop[];
@@ -159,5 +169,52 @@ export function savePersistedTripState(state: PersistedTripState): void {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Gracefully ignore storage quota / private-mode restrictions
+  }
+}
+
+export function loadSavedDrafts(): SavedTripDraft[] {
+  try {
+    const raw = window.localStorage.getItem(DRAFTS_STORAGE_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter(
+        (d): d is SavedTripDraft =>
+          Boolean(d) &&
+          typeof d.id === 'string' &&
+          typeof d.name === 'string' &&
+          Array.isArray(d.stops) &&
+          typeof d.tripDays === 'number'
+      )
+      .map((d) => ({
+        ...d,
+        stops: d.stops.filter(
+          (s) =>
+            Boolean(s) &&
+            typeof s.stationId === 'string' &&
+            Boolean(STATION_BY_ID[s.stationId]) &&
+            typeof s.day === 'number'
+        ),
+        fareOverrides:
+          d.fareOverrides && typeof d.fareOverrides === 'object'
+            ? d.fareOverrides
+            : {},
+      }))
+      .filter((d) => d.stops.length > 0)
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+export function saveSavedDrafts(drafts: SavedTripDraft[]): void {
+  try {
+    window.localStorage.setItem(
+      DRAFTS_STORAGE_KEY,
+      JSON.stringify(drafts.slice(0, 8))
+    );
+  } catch {
+    // Ignore storage restrictions
   }
 }

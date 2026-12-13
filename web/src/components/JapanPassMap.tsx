@@ -37,6 +37,11 @@ import {
   getPassesCoveringStation,
 } from '../data/pass-map-coverage';
 import { buildLegsFromStopSequence } from '../data/station-trip-engine';
+import {
+  getPrimaryOperatorBadge,
+  getStationOperators,
+  type OperatorBadge,
+} from '../data/operator-meta';
 import type { PassItem, RegionId } from '../types/pass';
 
 const BASEMAP_STYLE =
@@ -51,6 +56,14 @@ interface HoverTooltip {
   passColor: string;
   accessType: 'included' | 'surcharge' | 'specialSurcharge' | 'excluded';
   note?: string;
+}
+
+interface StationHoverTooltip {
+  x: number;
+  y: number;
+  name: string;
+  jaName: string;
+  operators: OperatorBadge[];
 }
 
 export type MapSpotFilter =
@@ -124,6 +137,7 @@ export function JapanPassMap({
   const [currentZoom, setCurrentZoom] = useState(5.2);
   const [showExcluded, setShowExcluded] = useState(true);
   const [hoverInfo, setHoverInfo] = useState<HoverTooltip | null>(null);
+  const [stationHover, setStationHover] = useState<StationHoverTooltip | null>(null);
   const [internalStation, setInternalStation] = useState<MapStation | null>(null);
 
   const effectiveSelectedStationId =
@@ -1106,11 +1120,25 @@ export function JapanPassMap({
         'station-labels-t4',
       ];
       for (const stLayer of stationInteractiveLayers) {
-        map.on('mouseenter', stLayer, () => {
+        map.on('mouseenter', stLayer, (e: maplibregl.MapLayerMouseEvent) => {
           map.getCanvas().style.cursor = 'pointer';
+          if (compact) return;
+          const sid = e.features?.[0]?.properties?.stationId;
+          const st = sid ? STATION_BY_ID[String(sid)] : undefined;
+          if (st) {
+            setHoverInfo(null);
+            setStationHover({
+              x: e.point.x,
+              y: e.point.y,
+              name: st.name,
+              jaName: st.jaName,
+              operators: getStationOperators(st.id),
+            });
+          }
         });
         map.on('mouseleave', stLayer, () => {
           map.getCanvas().style.cursor = '';
+          setStationHover(null);
         });
       }
 
@@ -1282,11 +1310,11 @@ export function JapanPassMap({
       {/* MapLibre WebGL Container */}
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Legend & Excluded Toggle */}
+      {/* Legend & Excluded Toggle (clears bottom-right OSM attribution on mobile & desktop) */}
       <div
         className={`pointer-events-auto absolute left-2.5 z-10 flex flex-wrap items-center gap-1.5 sm:left-3 ${
           legendPosition === 'bottom-left'
-            ? 'bottom-2.5 right-[60px] sm:bottom-3 sm:right-auto'
+            ? 'bottom-7 right-auto max-w-[calc(100%-64px)] sm:bottom-3 sm:max-w-[calc(100%-240px)]'
             : 'top-3'
         }`}
       >
@@ -1466,8 +1494,18 @@ export function JapanPassMap({
             <div className="mt-1.5 text-xs font-semibold text-[#1B365D]">
               {hoverInfo.corridorName}
             </div>
-            <div className="mt-0.5 text-[11px] text-[#78716C]">
-              运营：{hoverInfo.operator}
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#57534E]">
+              <span
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
+                style={{
+                  backgroundColor: getPrimaryOperatorBadge(hoverInfo.operator).color,
+                }}
+              >
+                {getPrimaryOperatorBadge(hoverInfo.operator).group}
+              </span>
+              <span className="truncate font-semibold text-[#1C1917]">
+                {hoverInfo.operator}
+              </span>
             </div>
             {hoverInfo.note && (
               <div className="mt-1.5 flex items-start gap-1 border-t border-[#F1EFEA] pt-1.5 text-[11px] leading-snug text-[#57534E]">
@@ -1475,6 +1513,51 @@ export function JapanPassMap({
                   <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-[#C9402C]" />
                 )}
                 <span>{hoverInfo.note}</span>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Floating Station Operator Ownership Tooltip */}
+      <AnimatePresence>
+        {!hoverInfo && stationHover && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.1 }}
+            style={{
+              left: Math.min(
+                stationHover.x + 14,
+                (containerRef.current?.clientWidth ?? 600) - 260
+              ),
+              top: Math.max(stationHover.y - 12, 54),
+            }}
+            className="pointer-events-none absolute z-20 w-[248px] rounded-xl border border-[#E7E5E0] bg-white/98 p-2.5 shadow-xl backdrop-blur-md"
+          >
+            <div className="text-xs font-extrabold text-[#1C1917]">
+              {stationHover.name}
+            </div>
+            <div className="text-[10px] text-[#78716C]">
+              {stationHover.jaName}
+            </div>
+            {stationHover.operators.length > 0 && (
+              <div className="mt-1.5 border-t border-[#F1EFEA] pt-1.5">
+                <div className="mb-1 text-[9.5px] font-semibold text-[#78716C]">
+                  进驻铁路 / 交通公司（点击查可用通票）
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {stationHover.operators.slice(0, 6).map((op) => (
+                    <span
+                      key={op.shortName}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
+                      style={{ backgroundColor: op.color }}
+                    >
+                      {op.shortName}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
           </motion.div>
@@ -1611,6 +1694,51 @@ export function JapanPassMap({
                 })
               )}
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Floating Station Operator Ownership Tooltip */}
+      <AnimatePresence>
+        {!hoverInfo && stationHover && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.1 }}
+            style={{
+              left: Math.min(
+                stationHover.x + 14,
+                (containerRef.current?.clientWidth ?? 600) - 260
+              ),
+              top: Math.max(stationHover.y - 12, 54),
+            }}
+            className="pointer-events-none absolute z-20 w-[248px] rounded-xl border border-[#E7E5E0] bg-white/98 p-2.5 shadow-xl backdrop-blur-md"
+          >
+            <div className="text-xs font-extrabold text-[#1C1917]">
+              {stationHover.name}
+            </div>
+            <div className="text-[10px] text-[#78716C]">
+              {stationHover.jaName}
+            </div>
+            {stationHover.operators.length > 0 && (
+              <div className="mt-1.5 border-t border-[#F1EFEA] pt-1.5">
+                <div className="mb-1 text-[9.5px] font-semibold text-[#78716C]">
+                  进驻铁路 / 交通公司（点击查可用通票）
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {stationHover.operators.slice(0, 6).map((op) => (
+                    <span
+                      key={op.shortName}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold text-white"
+                      style={{ backgroundColor: op.color }}
+                    >
+                      {op.shortName}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

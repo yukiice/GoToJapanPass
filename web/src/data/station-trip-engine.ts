@@ -1,10 +1,15 @@
 import { ALL_PASSES } from './index';
 import {
+  CORRIDOR_BY_ID,
   MAP_CORRIDORS,
   STATION_BY_ID,
   type CorridorMode,
   type MapStation,
 } from './map-topology';
+import {
+  getPrimaryOperatorBadge,
+  type OperatorBadge,
+} from './operator-meta';
 import { PASS_MAP_COVERAGE } from './pass-map-coverage';
 import type { PassItem } from '../types/pass';
 
@@ -23,6 +28,7 @@ export interface CustomStationLeg {
   distanceKm: number;
   durationMinutes: number;
   modeLabel: string;
+  operators: OperatorBadge[];
   oneWayJpy: number;
   estimatedOneWayJpy: number;
   isCustomFare?: boolean;
@@ -142,6 +148,7 @@ const EXACT_FARE_ANCHORS: Record<string, { jpy: number; modeLabel: string }> = {
   'hnd|tokyo': { jpy: 680, modeLabel: '机场线+JR' },
   'maihama|tokyo': { jpy: 230, modeLabel: 'JR 京叶线' },
   'maihama|shinjuku': { jpy: 410, modeLabel: 'JR 都市线' },
+  'oshiage|shibuya': { jpy: 250, modeLabel: '东京 Metro 半藏门线' },
   'karuizawa|tokyo': { jpy: 6020, modeLabel: '北陆新干线' },
   'echigo-yuzawa|tokyo': { jpy: 6990, modeLabel: '上越新干线' },
   'kawaguchiko|shinjuku': { jpy: 4130, modeLabel: '富士回游特急' },
@@ -209,6 +216,7 @@ const EXACT_DURATION_ANCHORS: Record<string, number> = {
   'hnd|tokyo': 28,
   'maihama|tokyo': 16,
   'maihama|shinjuku': 42,
+  'oshiage|shibuya': 31,
   'karuizawa|tokyo': 68,
   'echigo-yuzawa|tokyo': 77,
   'kawaguchiko|shinjuku': 115,
@@ -336,12 +344,13 @@ for (const pass of ALL_PASSES) {
   PASS_CORRIDOR_SETS[pass.id] = { included: inc, surcharge: sur, all };
 }
 
-/** Find realistic shortest rail path between any two stations (preferring faster rail on long hops) */
+/** Find realistic shortest rail path between any two stations (disallowing Shinkansen detours on urban hops < 42km) */
 function findShortestRailPath(fromId: string, toId: string): {
   stationPath: string[];
   totalKm: number;
   dominantMode: CorridorMode;
   modesUsed: Set<CorridorMode>;
+  operators: OperatorBadge[];
 } {
   if (fromId === toId) {
     return {
@@ -349,30 +358,40 @@ function findShortestRailPath(fromId: string, toId: string): {
       totalKm: 0,
       dominantMode: 'jr',
       modesUsed: new Set(),
+      operators: [],
     };
   }
 
+  const stFrom = STATION_BY_ID[fromId];
+  const stTo = STATION_BY_ID[toId];
+  const directKm =
+    stFrom && stTo ? haversineKm(stFrom.coords, stTo.coords) : 50;
+  const allowShinkansenPriority = directKm >= 42;
+
   const dist = new Map<string, number>();
   const realKm = new Map<string, number>();
-  const prev = new Map<string, { from: string; mode: CorridorMode; km: number }>();
+  const prev = new Map<
+    string,
+    { from: string; mode: CorridorMode; km: number; corridorId: string }
+  >();
   const visited = new Set<string>();
 
   dist.set(fromId, 0);
   realKm.set(fromId, 0);
 
-  // Simple priority array (572 nodes -> < 1ms!)
+  // Simple priority array (762 nodes -> < 1.5ms!)
   const queue: { id: string; cost: number }[] = [{ id: fromId, cost: 0 }];
 
   const modeWeight = (m: CorridorMode) => {
     switch (m) {
       case 'shinkansen':
-        return 0.65;
+        return allowShinkansenPriority ? 0.65 : 4.5;
       case 'jr':
         return 0.95;
       case 'private':
         return 1.0;
       case 'subway':
-        return 0.9;
+        return 0.85;
       case 'bus':
         return 1.35;
       case 'ferry':
@@ -399,7 +418,12 @@ function findShortestRailPath(fromId: string, toId: string): {
       if (nextCost < (dist.get(e.to) ?? Infinity)) {
         dist.set(e.to, nextCost);
         realKm.set(e.to, (realKm.get(curr.id) ?? 0) + e.distKm);
-        prev.set(e.to, { from: curr.id, mode: e.mode, km: e.distKm });
+        prev.set(e.to, {
+          from: curr.id,
+          mode: e.mode,
+          km: e.distKm,
+          corridorId: e.corridorId,
+        });
         queue.push({ id: e.to, cost: nextCost });
       }
     }
@@ -407,20 +431,20 @@ function findShortestRailPath(fromId: string, toId: string): {
 
   // Fallback direct geodesic if disconnected (e.g. Okinawa <-> Mainland Japan)
   if (!prev.has(toId)) {
-    const stA = STATION_BY_ID[fromId];
-    const stB = STATION_BY_ID[toId];
-    const km = stA && stB ? haversineKm(stA.coords, stB.coords) : 50;
     return {
       stationPath: [fromId, toId],
-      totalKm: Math.round(km),
+      totalKm: Math.round(directKm),
       dominantMode: 'jr',
       modesUsed: new Set(['jr']),
+      operators: [],
     };
   }
 
   const path: string[] = [];
   const modeKm: Partial<Record<CorridorMode, number>> = {};
   const modesUsed = new Set<CorridorMode>();
+  const opKmMap = new Map<string, { badge: OperatorBadge; km: number }>();
+
   let cur: string | undefined = toId;
   while (cur) {
     path.push(cur);
@@ -428,12 +452,27 @@ function findShortestRailPath(fromId: string, toId: string): {
     if (p) {
       modeKm[p.mode] = (modeKm[p.mode] ?? 0) + p.km;
       modesUsed.add(p.mode);
+      const corr = CORRIDOR_BY_ID[p.corridorId];
+      if (corr) {
+        const badge = getPrimaryOperatorBadge(corr.operator);
+        const existing = opKmMap.get(badge.shortName);
+        if (existing) {
+          existing.km += p.km;
+        } else {
+          opKmMap.set(badge.shortName, { badge, km: p.km });
+        }
+      }
       cur = p.from;
     } else {
       cur = undefined;
     }
   }
   path.reverse();
+
+  const operators = Array.from(opKmMap.values())
+    .sort((a, b) => b.km - a.km)
+    .map((x) => x.badge)
+    .slice(0, 2);
 
   let dominantMode: CorridorMode = 'jr';
   let maxM = -1;
@@ -449,6 +488,7 @@ function findShortestRailPath(fromId: string, toId: string): {
     totalKm: Math.round((realKm.get(toId) ?? 1) * 10) / 10,
     dominantMode,
     modesUsed,
+    operators,
   };
 }
 
@@ -523,6 +563,7 @@ export function buildCustomStationLeg(
     distanceKm: route.totalKm,
     durationMinutes,
     modeLabel,
+    operators: route.operators,
     oneWayJpy,
     estimatedOneWayJpy: oneWayJpy,
     isCustomFare: false,
