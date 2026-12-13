@@ -47,6 +47,13 @@ import { HighlightText } from './components/HighlightText';
 import { Toast, type ToastMessage } from './components/Toast';
 import { HomeMapView, type MapPanelContext } from './components/HomeMapView';
 import { STATION_BY_ID } from './data/map-topology';
+import type { TripStop } from './data/station-trip-engine';
+import {
+  buildShareTripUrl,
+  loadPersistedTripState,
+  parseShareStateFromUrl,
+  savePersistedTripState,
+} from './utils/trip-storage';
 import { TripSavingsView } from './components/TripSavingsView';
 
 type MainTab = 'map' | 'passes' | 'planner';
@@ -81,15 +88,47 @@ export default function App() {
   // 顶层主 Tab：默认主页 = 地图找券（搜索 + 地图）；Tab B = 全部通票；Tab C = 省钱算账
   const [mainTab, setMainTab] = useState<MainTab>('map');
 
-  // Home Map state (default clean map: no passes drawn, no panel popped until user clicks/searches!)
-  const [mapPassIds, setMapPassIds] = useState<string[]>([]);
-  const [mapPanelContext, setMapPanelContext] = useState<MapPanelContext>({
-    kind: 'none',
-  });
+  // Hydrate initial state from shared URL first, then localStorage
+  const initialHydration = useMemo(() => {
+    const fromUrl = parseShareStateFromUrl();
+    if (fromUrl) {
+      return {
+        stops: fromUrl.stops,
+        tripDays: fromUrl.tripDays,
+        passIds: fromUrl.passIds,
+        fromShareUrl: true,
+        currency: undefined as CurrencyMode | undefined,
+        cnyRate: undefined as number | undefined,
+      };
+    }
+    const stored = loadPersistedTripState();
+    return {
+      stops: stored?.stops ?? [],
+      tripDays: stored?.tripDays ?? 5,
+      passIds: [] as string[],
+      fromShareUrl: false,
+      currency: stored?.currency,
+      cnyRate: stored?.cnyRate,
+    };
+  }, []);
 
-  // Shared 572-station multi-stop itinerary state (synced between Home Map & Tab 3 Savings)
-  const [tripStopIds, setTripStopIds] = useState<string[]>([]);
-  const [tripDays, setTripDays] = useState<number>(5);
+  // Home Map state (default clean map unless opened via a shared trip URL)
+  const [mapPassIds, setMapPassIds] = useState<string[]>(initialHydration.passIds);
+  const [mapPanelContext, setMapPanelContext] = useState<MapPanelContext>(
+    initialHydration.fromShareUrl && initialHydration.stops.length > 0
+      ? { kind: 'trip' }
+      : initialHydration.fromShareUrl && initialHydration.passIds.length > 0
+        ? {
+            kind: 'passes',
+            title: '分享的通票方案',
+            passIds: initialHydration.passIds,
+          }
+        : { kind: 'none' }
+  );
+
+  // Shared 572-station multi-day itinerary state (auto-persisted & synced with Tab 3)
+  const [tripStops, setTripStops] = useState<TripStop[]>(initialHydration.stops);
+  const [tripDays, setTripDays] = useState<number>(initialHydration.tripDays);
 
   // Tab B (All Passes) two-stage search & filters
   const [inputValue, setInputValue] = useState('');
@@ -107,8 +146,10 @@ export default function App() {
 
   const [sortBy, setSortBy] = useState<SortOption>('popular');
   const [passListMode, setPassListMode] = useState<PassListMode>('grid');
-  const [currency, setCurrency] = useState<CurrencyMode>('JPY');
-  const [cnyRate, setCnyRate] = useState(4.8);
+  const [currency, setCurrency] = useState<CurrencyMode>(
+    initialHydration.currency ?? 'JPY'
+  );
+  const [cnyRate, setCnyRate] = useState(initialHydration.cnyRate ?? 4.8);
 
   const [activePass, setActivePass] = useState<PassItem | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -134,18 +175,29 @@ export default function App() {
     []
   );
 
+  // Auto-persist itinerary & currency preferences to localStorage
+  useEffect(() => {
+    savePersistedTripState({
+      stops: tripStops,
+      tripDays,
+      currency,
+      cnyRate,
+    });
+  }, [tripStops, tripDays, currency, cnyRate]);
+
   const handleAddTripStop = useCallback(
     (stationId: string) => {
       const st = STATION_BY_ID[stationId];
-      setTripStopIds((prev) => {
-        if (prev[prev.length - 1] === stationId) {
+      setTripStops((prev) => {
+        if (prev[prev.length - 1]?.stationId === stationId) {
           pushToast('上一站已是该站点，请换选下一目的地', 'info');
           return prev;
         }
-        const next = [...prev, stationId];
+        const defaultDay = prev.length > 0 ? prev[prev.length - 1].day : 1;
+        const next = [...prev, { stationId, day: defaultDay }];
         if (st) {
           pushToast(
-            `已加入行程第 ${next.length} 站：${st.name.replace(/（.*?）/g, '')}`,
+            `已加入第 ${defaultDay} 天（第 ${next.length} 站）：${st.name.replace(/（.*?）/g, '')}`,
             'success'
           );
         }
@@ -156,18 +208,57 @@ export default function App() {
   );
 
   const handleRemoveTripStopAt = useCallback((index: number) => {
-    setTripStopIds((prev) => prev.filter((_, i) => i !== index));
+    setTripStops((prev) => prev.filter((_, i) => i !== index));
+  }, []);
+
+  const handleUpdateTripStopDay = useCallback((index: number, day: number) => {
+    setTripStops((prev) =>
+      prev.map((s, i) => (i === index ? { ...s, day } : s))
+    );
+    setTripDays((prevDays) => Math.max(prevDays, day));
+  }, []);
+
+  const handleMoveTripStop = useCallback((index: number, delta: -1 | 1) => {
+    setTripStops((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[index], copy[target]] = [copy[target], copy[index]];
+      return copy;
+    });
   }, []);
 
   const handleClearTripStops = useCallback(() => {
-    setTripStopIds([]);
+    setTripStops([]);
     pushToast('已清空地图行程连线', 'info');
   }, [pushToast]);
 
-  const handleSetTripStops = useCallback((stopIds: string[], days?: number) => {
-    setTripStopIds(stopIds);
+  const handleSetTripStops = useCallback((stops: TripStop[], days?: number) => {
+    setTripStops(stops);
     if (days !== undefined) setTripDays(days);
   }, []);
+
+  const handleShareTrip = useCallback(
+    async (explicitPassIds?: string[]) => {
+      const url = buildShareTripUrl({
+        stops: tripStops,
+        tripDays,
+        passIds: explicitPassIds ?? mapPassIds,
+      });
+      try {
+        window.history.replaceState(null, '', url);
+      } catch {
+        // Ignore history restrictions
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        pushToast('已复制行程分享链接，发给同行伙伴即可同步打开！', 'success');
+      } catch {
+        pushToast('已将行程写入当前浏览器地址栏，直接复制网址即可分享！', 'info');
+      }
+    },
+    [tripStops, tripDays, mapPassIds, pushToast]
+  );
 
   const openTripPlanOnHomeMap = useCallback(
     (passIds: string[]) => {
@@ -684,13 +775,16 @@ export default function App() {
           cnyRate={cnyRate}
           mapPassIds={mapPassIds}
           panelContext={mapPanelContext}
-          tripStopIds={tripStopIds}
+          tripStops={tripStops}
           tripDays={tripDays}
           onAddTripStop={handleAddTripStop}
           onRemoveTripStopAt={handleRemoveTripStopAt}
+          onUpdateTripStopDay={handleUpdateTripStopDay}
+          onMoveTripStop={handleMoveTripStop}
           onClearTripStops={handleClearTripStops}
           onSetTripStops={handleSetTripStops}
           onSetTripDays={setTripDays}
+          onShareTrip={handleShareTrip}
           onSetPanelContext={setMapPanelContext}
           onSetMapPassIds={setMapPassIds}
           onToggleMapPass={toggleMapPass}
@@ -1417,13 +1511,16 @@ export default function App() {
           <TripSavingsView
             currency={currency}
             cnyRate={cnyRate}
-            tripStopIds={tripStopIds}
+            tripStops={tripStops}
             tripDays={tripDays}
             onAddTripStop={handleAddTripStop}
             onRemoveTripStopAt={handleRemoveTripStopAt}
+            onUpdateTripStopDay={handleUpdateTripStopDay}
+            onMoveTripStop={handleMoveTripStop}
             onClearTripStops={handleClearTripStops}
             onSetTripStops={handleSetTripStops}
             onSetTripDays={setTripDays}
+            onShareTrip={handleShareTrip}
             onViewPlanOnMap={openPassesOnHomeMap}
             onViewTripPlanOnMap={openTripPlanOnHomeMap}
             onInspectPass={setActivePass}

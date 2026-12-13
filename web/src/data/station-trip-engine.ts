@@ -8,12 +8,18 @@ import {
 import { PASS_MAP_COVERAGE } from './pass-map-coverage';
 import type { PassItem } from '../types/pass';
 
+export interface TripStop {
+  stationId: string;
+  day: number; // 1-based trip day (Day 1, Day 2, ...)
+}
+
 export interface CustomStationLeg {
   id: string;
   fromId: string;
   toId: string;
   fromName: string;
   toName: string;
+  day: number;
   distanceKm: number;
   modeLabel: string;
   oneWayJpy: number;
@@ -29,10 +35,21 @@ export interface LegCoverageStatus {
   cashJpy: number;
 }
 
+export interface PassActivationWindow {
+  passId: string;
+  passName: string;
+  variantLabel: string;
+  startDay: number;
+  endDay: number;
+  isSubWindow: boolean;
+  label: string;
+}
+
 export interface CustomEvaluatedPlan {
   id: string;
   passes: PassItem[];
   variantLabels: string[];
+  activationWindows: PassActivationWindow[];
   passCostJpy: number;
   uncoveredCashJpy: number;
   surchargeJpy: number;
@@ -311,7 +328,8 @@ function findShortestRailPath(fromId: string, toId: string): {
 export function buildCustomStationLeg(
   fromId: string,
   toId: string,
-  count = 1
+  count = 1,
+  day = 1
 ): CustomStationLeg | null {
   const stA = STATION_BY_ID[fromId];
   const stB = STATION_BY_ID[toId];
@@ -366,6 +384,7 @@ export function buildCustomStationLeg(
     toId,
     fromName: stA.name.replace(/（.*?）/g, '').trim(),
     toName: stB.name.replace(/（.*?）/g, '').trim(),
+    day,
     distanceKm: route.totalKm,
     modeLabel,
     oneWayJpy,
@@ -449,50 +468,139 @@ function checkPassCoversLeg(
   return null;
 }
 
-/** Pick best 1-adult variant of a pass for given tripDays */
-function pickVariantForDays(pass: PassItem, tripDays: number, totalLegsCount: number) {
-  let pool = pass.variants;
-
-  // For Skyliner + Subway, prefer round-trip if >= 2 airport/total hops
-  if (pass.id === 'keisei-skyliner-subway' && totalLegsCount >= 2) {
-    const rt = pool.filter((v) => v.label.includes('往返'));
-    if (rt.length > 0) pool = rt;
-  }
-
-  const dated = pool.filter((v) => v.days && v.days > 0);
-  if (dated.length === 0) {
-    return pool.reduce((a, b) => (a.adultJpy <= b.adultJpy ? a : b));
-  }
-  const covering = dated.filter((v) => (v.days as number) >= tripDays);
-  if (covering.length > 0) {
-    return covering.reduce((a, b) => (a.adultJpy <= b.adultJpy ? a : b));
-  }
-  return dated.reduce((best, curr) => {
-    if ((curr.days ?? 0) > (best.days ?? 0)) return curr;
-    if ((curr.days ?? 0) === (best.days ?? 0) && curr.adultJpy < best.adultJpy) {
-      return curr;
-    }
-    return best;
-  });
+interface ChosenPassWindow {
+  pass: PassItem;
+  variantLabel: string;
+  adultJpy: number;
+  startDay: number;
+  endDay: number;
+  isDated: boolean;
+  windowDays: number;
 }
 
-function evaluateStationCombo(
-  passIds: string[],
+function formatActivationLabel(
+  startDay: number,
+  endDay: number,
+  effectiveTripDays: number,
+  isDated: boolean
+): { label: string; isSubWindow: boolean } {
+  if (!isDated) {
+    return { label: '按次/不限连续日使用', isSubWindow: false };
+  }
+  if (startDay <= 1 && endDay >= effectiveTripDays) {
+    return { label: `覆盖全程（第 1–${effectiveTripDays} 天）`, isSubWindow: false };
+  }
+  if (startDay === endDay) {
+    return { label: `建议第 ${startDay} 天启用`, isSubWindow: true };
+  }
+  return { label: `建议第 ${startDay}–${endDay} 天启用`, isSubWindow: true };
+}
+
+/**
+ * Sliding-window optimizer: for a single pass, find the (variant, [startDay..endDay])
+ * that maximizes net savings over `legs` (optionally focusing only on `focusMask`).
+ */
+function findBestWindowForPass(
+  pass: PassItem,
   legs: CustomStationLeg[],
-  tripDays: number,
+  effectiveTripDays: number,
+  focusMask?: boolean[]
+): { chosen: ChosenPassWindow; netSaving: number } | null {
+  let pool = pass.variants;
+  if (pass.id === 'keisei-skyliner-subway') {
+    const nrtHops = legs.filter((l) => l.fromId === 'nrt' || l.toId === 'nrt').length;
+    if (nrtHops >= 2) {
+      const rt = pool.filter((v) => v.label.includes('往返'));
+      if (rt.length > 0) pool = rt;
+    }
+  }
+
+  let best: { chosen: ChosenPassWindow; netSaving: number; covered: number } | null = null;
+  const legHits = legs.map((l) =>
+    checkPassCoversLeg(pass.id, l.fromId, l.toId, l.distanceKm)
+  );
+
+  for (const variant of pool) {
+    const isDated = Boolean(variant.days && variant.days > 0);
+    const windowDays = isDated ? (variant.days as number) : effectiveTripDays;
+    const maxStart = Math.max(1, effectiveTripDays - windowDays + 1);
+
+    for (let startDay = 1; startDay <= maxStart; startDay++) {
+      const endDay = isDated
+        ? Math.min(effectiveTripDays, startDay + windowDays - 1)
+        : effectiveTripDays;
+      let grossSaved = 0;
+      let covered = 0;
+
+      for (let i = 0; i < legs.length; i++) {
+        if (focusMask && !focusMask[i]) continue;
+        const leg = legs[i];
+        if (isDated && (leg.day < startDay || leg.day > endDay)) continue;
+        const hit = legHits[i];
+        if (!hit) continue;
+        const benefit = (leg.oneWayJpy - hit.surchargeJpy) * leg.count;
+        if (benefit > 0) {
+          grossSaved += benefit;
+          covered += 1;
+        }
+      }
+
+      const netSaving = grossSaved - variant.adultJpy;
+      if (
+        !best ||
+        netSaving > best.netSaving ||
+        (netSaving === best.netSaving && covered > best.covered)
+      ) {
+        best = {
+          chosen: {
+            pass,
+            variantLabel: variant.label,
+            adultJpy: variant.adultJpy,
+            startDay,
+            endDay,
+            isDated,
+            windowDays,
+          },
+          netSaving,
+          covered,
+        };
+      }
+    }
+  }
+
+  return best ? { chosen: best.chosen, netSaving: best.netSaving } : null;
+}
+
+function evaluateChosenWindows(
+  chosenList: ChosenPassWindow[],
+  legs: CustomStationLeg[],
+  effectiveTripDays: number,
   cashTotalJpy: number
 ): CustomEvaluatedPlan | null {
-  const passes = passIds
-    .map((id) => PASS_BY_ID[id])
-    .filter((p): p is PassItem => Boolean(p));
-  if (passes.length === 0) return null;
+  if (chosenList.length === 0) return null;
 
   let passCostJpy = 0;
   const variantLabels: string[] = [];
-  for (const p of passes) {
-    const v = pickVariantForDays(p, tripDays, legs.length);
-    passCostJpy += v.adultJpy;
-    variantLabels.push(`${p.name}（${v.label}）`);
+  const activationWindows: PassActivationWindow[] = [];
+
+  for (const ch of chosenList) {
+    passCostJpy += ch.adultJpy;
+    variantLabels.push(`${ch.pass.name}（${ch.variantLabel}）`);
+    const fmtWin = formatActivationLabel(
+      ch.startDay,
+      ch.endDay,
+      effectiveTripDays,
+      ch.isDated
+    );
+    activationWindows.push({
+      passId: ch.pass.id,
+      passName: ch.pass.name,
+      variantLabel: ch.variantLabel,
+      startDay: ch.startDay,
+      endDay: ch.endDay,
+      isSubWindow: fmtWin.isSubWindow,
+      label: fmtWin.label,
+    });
   }
 
   let uncoveredCashJpy = 0;
@@ -507,14 +615,22 @@ function evaluateStationCombo(
       passName: string;
     } | null = null;
 
-    for (const p of passes) {
-      const hit = checkPassCoversLeg(p.id, leg.fromId, leg.toId, leg.distanceKm);
+    for (const ch of chosenList) {
+      if (ch.isDated && (leg.day < ch.startDay || leg.day > ch.endDay)) {
+        continue;
+      }
+      const hit = checkPassCoversLeg(
+        ch.pass.id,
+        leg.fromId,
+        leg.toId,
+        leg.distanceKm
+      );
       if (hit) {
         if (!bestHit || hit.surchargeJpy < bestHit.surchargeJpy) {
           bestHit = {
             status: hit.status,
             surchargeJpy: hit.surchargeJpy,
-            passName: p.name,
+            passName: ch.pass.name,
           };
         }
       }
@@ -545,9 +661,10 @@ function evaluateStationCombo(
 
   const totalCostJpy = passCostJpy + uncoveredCashJpy + surchargeJpy;
   return {
-    id: passIds.join('+'),
-    passes,
+    id: chosenList.map((c) => c.pass.id).join('+'),
+    passes: chosenList.map((c) => c.pass),
     variantLabels,
+    activationWindows,
     passCostJpy,
     uncoveredCashJpy,
     surchargeJpy,
@@ -560,8 +677,8 @@ function evaluateStationCombo(
 }
 
 /**
- * Evaluate ANY ordered sequence of stops `[stationId_1, stationId_2, ...]` OR custom OD legs
- * across all 77 passes and smart 2-pass combinations (1 adult default).
+ * Evaluate ANY ordered multi-day station legs across all 77 passes and smart 2-pass combos
+ * with automatic sliding-window activation day optimization (1 adult default).
  */
 export function evaluateCustomStationTrip(
   legs: CustomStationLeg[],
@@ -578,10 +695,15 @@ export function evaluateCustomStationTrip(
     };
   }
 
-  // Gather all passes that cover at least 1 leg in the itinerary
-  const candidateIds: string[] = [];
+  const maxLegDay = legs.reduce((m, l) => Math.max(m, l.day), 1);
+  const effectiveTripDays = Math.max(tripDays, maxLegDay);
+
+  const singleWinners = new Map<
+    string,
+    { plan: CustomEvaluatedPlan; chosen: ChosenPassWindow }
+  >();
+
   for (const pass of ALL_PASSES) {
-    // Skip single-direction 1-shot tickets unless trip has <= 2 legs & exact match
     if (
       (pass.id === 'jrw-haruka-one-way' || pass.id === 'nankai-rapit-ticket') &&
       legs.length > 3
@@ -591,68 +713,104 @@ export function evaluateCustomStationTrip(
     const coversAny = legs.some(
       (l) => checkPassCoversLeg(pass.id, l.fromId, l.toId, l.distanceKm) !== null
     );
-    if (coversAny) candidateIds.push(pass.id);
+    if (!coversAny) continue;
+
+    const bestWin = findBestWindowForPass(pass, legs, effectiveTripDays);
+    if (!bestWin) continue;
+    const plan = evaluateChosenWindows(
+      [bestWin.chosen],
+      legs,
+      effectiveTripDays,
+      cashTotalJpy
+    );
+    if (plan) {
+      singleWinners.set(pass.id, { plan, chosen: bestWin.chosen });
+    }
   }
 
-  const evaluated: CustomEvaluatedPlan[] = [];
-  for (const pid of candidateIds) {
-    const plan = evaluateStationCombo([pid], legs, tripDays, cashTotalJpy);
-    if (plan) evaluated.push(plan);
-  }
+  const evaluated: CustomEvaluatedPlan[] = Array.from(singleWinners.values()).map(
+    (w) => w.plan
+  );
 
-  // Evaluate complementary 2-pass combos among top 12 single passes
-  const topSingles = [...evaluated]
-    .sort((a, b) => b.savingJpy - a.savingJpy)
-    .slice(0, 12)
-    .map((p) => p.passes[0].id);
+  // Complementary 2-pass combos with independent sliding windows!
+  const topSingles = [...singleWinners.values()]
+    .sort((a, b) => b.plan.savingJpy - a.plan.savingJpy)
+    .slice(0, 14);
 
+  const seenCombos = new Set<string>();
   for (let i = 0; i < topSingles.length; i++) {
+    const primary = topSingles[i];
+    const uncoveredMask = primary.plan.legBreakdown.map(
+      (b) => b.status === 'uncovered'
+    );
+    const hasUncovered = uncoveredMask.some(Boolean);
+
     for (let j = i + 1; j < topSingles.length; j++) {
-      const combo = evaluateStationCombo(
-        [topSingles[i], topSingles[j]],
-        legs,
-        tripDays,
-        cashTotalJpy
-      );
-      if (!combo) continue;
-      const singleA = evaluated.find((e) => e.id === topSingles[i]);
-      const singleB = evaluated.find((e) => e.id === topSingles[j]);
+      const secondary = topSingles[j];
+      const comboKey = [primary.chosen.pass.id, secondary.chosen.pass.id]
+        .sort()
+        .join('+');
+      if (seenCombos.has(comboKey)) continue;
+      seenCombos.add(comboKey);
+
+      const candidates: ChosenPassWindow[][] = [
+        [primary.chosen, secondary.chosen],
+      ];
+      if (hasUncovered) {
+        const compSec = findBestWindowForPass(
+          secondary.chosen.pass,
+          legs,
+          effectiveTripDays,
+          uncoveredMask
+        );
+        if (compSec) candidates.push([primary.chosen, compSec.chosen]);
+      }
+
+      let bestComboPlan: CustomEvaluatedPlan | null = null;
+      for (const pair of candidates) {
+        const p = evaluateChosenWindows(
+          pair,
+          legs,
+          effectiveTripDays,
+          cashTotalJpy
+        );
+        if (p && (!bestComboPlan || p.savingJpy > bestComboPlan.savingJpy)) {
+          bestComboPlan = p;
+        }
+      }
+
       if (
-        combo.savingJpy > (singleA?.savingJpy ?? -Infinity) &&
-        combo.savingJpy > (singleB?.savingJpy ?? -Infinity)
+        bestComboPlan &&
+        bestComboPlan.savingJpy > primary.plan.savingJpy &&
+        bestComboPlan.savingJpy > secondary.plan.savingJpy
       ) {
-        evaluated.push(combo);
+        evaluated.push(bestComboPlan);
       }
     }
   }
 
   const sorted = evaluated.sort((a, b) => {
     if (b.savingJpy !== a.savingJpy) return b.savingJpy - a.savingJpy;
-    if (b.coveredLegCount !== a.coveredLegCount) return b.coveredLegCount - a.coveredLegCount;
-    const aCoversDays = a.passes.every((p) => {
-      const v = pickVariantForDays(p, tripDays, legs.length);
-      return !v.days || v.days >= tripDays;
-    })
-      ? 1
-      : 0;
-    const bCoversDays = b.passes.every((p) => {
-      const v = pickVariantForDays(p, tripDays, legs.length);
-      return !v.days || v.days >= tripDays;
-    })
-      ? 1
-      : 0;
-    if (bCoversDays !== aCoversDays) return bCoversDays - aCoversDays;
-    // On exact tie, prefer rail passes over bus-only passes
+    if (b.coveredLegCount !== a.coveredLegCount)
+      return b.coveredLegCount - a.coveredLegCount;
     const aBusOnly = a.passes.every((p) => p.category === 'bus_ferry') ? 1 : 0;
     const bBusOnly = b.passes.every((p) => p.category === 'bus_ferry') ? 1 : 0;
     return aBusOnly - bBusOnly;
   });
-  const nationalJrBenchmark = evaluateStationCombo(
-    ['jr-pass-national'],
-    legs,
-    tripDays,
-    cashTotalJpy
-  );
+
+  const jrNatPass = PASS_BY_ID['jr-pass-national'];
+  let nationalJrBenchmark: CustomEvaluatedPlan | null = null;
+  if (jrNatPass) {
+    const win = findBestWindowForPass(jrNatPass, legs, effectiveTripDays);
+    if (win) {
+      nationalJrBenchmark = evaluateChosenWindows(
+        [win.chosen],
+        legs,
+        effectiveTripDays,
+        cashTotalJpy
+      );
+    }
+  }
 
   return {
     legs,
@@ -663,11 +821,24 @@ export function evaluateCustomStationTrip(
   };
 }
 
-/** Build ordered consecutive legs from a list of map station stops `[s0, s1, s2, ...]` */
-export function buildLegsFromStopSequence(stopIds: string[]): CustomStationLeg[] {
+/** Build ordered consecutive legs from either string[] or TripStop[] */
+export function buildLegsFromStopSequence(
+  stops: Array<string | TripStop>
+): CustomStationLeg[] {
+  const normalized: TripStop[] = stops.map((s) =>
+    typeof s === 'string' ? { stationId: s, day: 1 } : s
+  );
   const legs: CustomStationLeg[] = [];
-  for (let i = 0; i < stopIds.length - 1; i++) {
-    const leg = buildCustomStationLeg(stopIds[i], stopIds[i + 1], 1);
+  for (let i = 0; i < normalized.length - 1; i++) {
+    const fromStop = normalized[i];
+    const toStop = normalized[i + 1];
+    const legDay = Math.max(fromStop.day, toStop.day);
+    const leg = buildCustomStationLeg(
+      fromStop.stationId,
+      toStop.stationId,
+      1,
+      legDay
+    );
     if (leg) {
       legs.push({ ...leg, id: `seq-${i}-${leg.fromId}-${leg.toId}` });
     }
@@ -675,50 +846,102 @@ export function buildLegsFromStopSequence(stopIds: string[]): CustomStationLeg[]
   return legs;
 }
 
-/** Quick preset multi-stop scenic routes using the 572-station atlas */
+/** Quick preset multi-day scenic routes using the 572-station atlas */
 export interface MapStopPreset {
   id: string;
   name: string;
   subtitle: string;
   tripDays: number;
-  stopIds: string[];
+  stops: TripStop[];
 }
 
 export const MAP_STOP_PRESETS: MapStopPreset[] = [
+  {
+    id: 'preset-tokyo-6d-combo',
+    name: '东京 6 日混搭：2 日市区 + 3 日广域远郊',
+    subtitle: '实测滑窗优化：D1–2 东京地铁 + D3–5 河口湖/轻井泽/越后汤泽广域券',
+    tripDays: 6,
+    stops: [
+      { stationId: 'shinjuku', day: 1 },
+      { stationId: 'azabudai', day: 1 },
+      { stationId: 'tsukiji', day: 1 },
+      { stationId: 'asakusa', day: 1 },
+      { stationId: 'oshiage', day: 2 },
+      { stationId: 'shibuya', day: 2 },
+      { stationId: 'roppongi', day: 2 },
+      { stationId: 'shinjuku', day: 2 },
+      { stationId: 'kawaguchiko', day: 3 },
+      { stationId: 'tokyo', day: 3 },
+      { stationId: 'karuizawa', day: 4 },
+      { stationId: 'tokyo', day: 4 },
+      { stationId: 'echigo-yuzawa', day: 5 },
+      { stationId: 'tokyo', day: 5 },
+      { stationId: 'maihama', day: 6 },
+    ],
+  },
   {
     id: 'preset-kanto-scenic',
     name: '东京+迪士尼+河口湖+轻井泽 3 日',
     subtitle: '成田机场 → 东京 → 舞滨迪士尼 → 河口湖 → 轻井泽 → 东京',
     tripDays: 3,
-    stopIds: ['nrt', 'tokyo', 'maihama', 'shinjuku', 'kawaguchiko', 'tokyo', 'karuizawa', 'tokyo'],
+    stops: [
+      { stationId: 'nrt', day: 1 },
+      { stationId: 'tokyo', day: 1 },
+      { stationId: 'maihama', day: 1 },
+      { stationId: 'shinjuku', day: 2 },
+      { stationId: 'kawaguchiko', day: 2 },
+      { stationId: 'tokyo', day: 2 },
+      { stationId: 'karuizawa', day: 3 },
+      { stationId: 'tokyo', day: 3 },
+    ],
   },
   {
     id: 'preset-kansai-deep',
     name: '关西广域+USJ+城崎+小玉猫 5 日',
     subtitle: '关西机场 → USJ → 京都 → 城崎温泉 → 仓敷 → 贵志小玉猫 → 关西机场',
     tripDays: 5,
-    stopIds: ['kix', 'usj', 'kyoto', 'kinosaki', 'okayama', 'kurashiki', 'wakayama', 'kishi', 'kix'],
-  },
-  {
-    id: 'preset-arch-7d',
-    name: '北陆拱形 东京—金泽—京都—神户—大阪 7 日',
-    subtitle: '成田机场 → 东京 → 轻井泽 → 富山 → 金泽 → 京都 → 姬路城 → USJ → 关西机场',
-    tripDays: 7,
-    stopIds: ['nrt', 'tokyo', 'karuizawa', 'toyama', 'kanazawa', 'kyoto', 'himeji', 'usj', 'kix'],
+    stops: [
+      { stationId: 'kix', day: 1 },
+      { stationId: 'usj', day: 1 },
+      { stationId: 'kyoto', day: 2 },
+      { stationId: 'kinosaki', day: 3 },
+      { stationId: 'okayama', day: 4 },
+      { stationId: 'kurashiki', day: 4 },
+      { stationId: 'wakayama', day: 5 },
+      { stationId: 'kishi', day: 5 },
+      { stationId: 'kix', day: 5 },
+    ],
   },
   {
     id: 'preset-hokkaido-5d',
     name: '北海道富良野+登别+函馆 5 日',
     subtitle: '新千岁 → 札幌 → 小樽 → 中富良野富田农场 → 登别 → 函馆',
     tripDays: 5,
-    stopIds: ['cts', 'sapporo', 'otaru', 'sapporo', 'nakafurano', 'sapporo', 'noboribetsu', 'hakodate'],
+    stops: [
+      { stationId: 'cts', day: 1 },
+      { stationId: 'sapporo', day: 1 },
+      { stationId: 'otaru', day: 2 },
+      { stationId: 'sapporo', day: 2 },
+      { stationId: 'nakafurano', day: 3 },
+      { stationId: 'sapporo', day: 3 },
+      { stationId: 'noboribetsu', day: 4 },
+      { stationId: 'hakodate', day: 5 },
+    ],
   },
   {
     id: 'preset-kyushu-5d',
     name: '北九州温泉+阿苏+长崎 5 日',
     subtitle: '博多 → 由布院 → 别府 → 阿苏 → 熊本 → 长崎 → 博多',
     tripDays: 5,
-    stopIds: ['hakata', 'yufuin', 'beppu', 'aso', 'kumamoto', 'nagasaki', 'hakata'],
+    stops: [
+      { stationId: 'hakata', day: 1 },
+      { stationId: 'yufuin', day: 1 },
+      { stationId: 'beppu', day: 2 },
+      { stationId: 'aso', day: 3 },
+      { stationId: 'kumamoto', day: 3 },
+      { stationId: 'nagasaki', day: 4 },
+      { stationId: 'hakata', day: 5 },
+    ],
   },
 ];
 

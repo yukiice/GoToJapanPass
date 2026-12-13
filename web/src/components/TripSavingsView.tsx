@@ -15,6 +15,10 @@ import {
   Route,
   Search,
   MapPin,
+  Share2,
+  CalendarDays,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import { formatCny, formatJpy } from '../data';
 import {
@@ -29,26 +33,44 @@ import {
   MAP_STOP_PRESETS,
   buildLegsFromStopSequence,
   evaluateCustomStationTrip,
+  type PassActivationWindow,
+  type TripStop,
 } from '../data/station-trip-engine';
+
+function getActivationWindows(plan: unknown): PassActivationWindow[] {
+  if (
+    plan &&
+    typeof plan === 'object' &&
+    'activationWindows' in plan &&
+    Array.isArray((plan as { activationWindows?: unknown }).activationWindows)
+  ) {
+    return (plan as { activationWindows: PassActivationWindow[] })
+      .activationWindows;
+  }
+  return [];
+}
 import type { PassItem, RegionId } from '../types/pass';
 
 interface TripSavingsViewProps {
   currency: 'JPY' | 'CNY';
   cnyRate: number;
-  tripStopIds: string[];
+  tripStops: TripStop[];
   tripDays: number;
   onAddTripStop: (stationId: string) => void;
   onRemoveTripStopAt: (index: number) => void;
+  onUpdateTripStopDay: (index: number, day: number) => void;
+  onMoveTripStop: (index: number, delta: -1 | 1) => void;
   onClearTripStops: () => void;
-  onSetTripStops: (stopIds: string[], days?: number) => void;
+  onSetTripStops: (stops: TripStop[], days?: number) => void;
   onSetTripDays: (days: number) => void;
+  onShareTrip: (explicitPassIds?: string[]) => void;
   onViewPlanOnMap: (passIds: string[]) => void;
   onViewTripPlanOnMap: (passIds: string[]) => void;
   onInspectPass: (pass: PassItem) => void;
   onComparePasses: (passIds: string[]) => void;
 }
 
-const DAY_OPTIONS = [2, 3, 5, 7, 10, 14];
+const DAY_OPTIONS = [2, 3, 5, 6, 7, 10, 14];
 
 const LEG_REGION_TABS: { id: RegionId | 'all'; label: string }[] = [
   { id: 'kanto', label: '关东' },
@@ -62,29 +84,31 @@ const LEG_REGION_TABS: { id: RegionId | 'all'; label: string }[] = [
 export function TripSavingsView({
   currency,
   cnyRate,
-  tripStopIds,
+  tripStops,
   tripDays,
   onAddTripStop,
   onRemoveTripStopAt,
+  onUpdateTripStopDay,
+  onMoveTripStop,
   onClearTripStops,
   onSetTripStops,
   onSetTripDays,
+  onShareTrip,
   onViewPlanOnMap,
   onViewTripPlanOnMap,
   onInspectPass,
   onComparePasses,
 }: TripSavingsViewProps) {
-  // Default to 572-station custom planner when user has map stops or chooses it; both modes remain 1-click accessible
   const [plannerMode, setPlannerMode] = useState<'stations' | 'classic'>(
-    tripStopIds.length > 0 ? 'stations' : 'stations'
+    'stations'
   );
 
   // Sync mode automatically if user arrives with stops built on the map
   useEffect(() => {
-    if (tripStopIds.length > 0) {
+    if (tripStops.length > 0) {
       setPlannerMode('stations');
     }
-  }, [tripStopIds.length]);
+  }, [tripStops.length]);
 
   // 572-station search input state
   const [stopQuery, setStopQuery] = useState('');
@@ -117,10 +141,10 @@ export function TripSavingsView({
       .slice(0, 8);
   }, [stopQuery]);
 
-  // 572-station trip evaluation
+  // 572-station multi-day trip evaluation
   const stationLegs = useMemo(
-    () => buildLegsFromStopSequence(tripStopIds),
-    [tripStopIds]
+    () => buildLegsFromStopSequence(tripStops),
+    [tripStops]
   );
   const stationEval = useMemo(
     () => evaluateCustomStationTrip(stationLegs, tripDays),
@@ -217,7 +241,7 @@ export function TripSavingsView({
             [
               {
                 id: 'stations',
-                label: `572 站自由选点连线${tripStopIds.length > 0 ? `（已串 ${tripStopIds.length} 站）` : ''}`,
+                label: `572 站自由选点连线${tripStops.length > 0 ? `（已串 ${tripStops.length} 站）` : ''}`,
                 Icon: Route,
               },
               {
@@ -253,11 +277,29 @@ export function TripSavingsView({
           })}
         </div>
 
-        <span className="text-[11px] text-[#78716C]">
-          {isStationsMode
-            ? '与首页地图完全双向同步 · 支持任意景区/寺社/温泉自由串联并自动算路'
-            : '按 33 条高人气干线官方参考价快速比价'}
-        </span>
+        <div className="flex items-center gap-2">
+          {isStationsMode && tripStops.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                onShareTrip(
+                  stationEval.bestPlan && stationEval.bestPlan.savingJpy > 0
+                    ? stationEval.bestPlan.passes.map((p) => p.id)
+                    : []
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#1B365D]/25 bg-[#1B365D]/[0.06] px-3 py-1.5 text-xs font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              复制分享链接
+            </button>
+          )}
+          <span className="hidden text-[11px] text-[#78716C] md:inline">
+            {isStationsMode
+              ? '自动按天滑动优化通票最佳启用窗口 · 已本地自动保存'
+              : '按 33 条高人气干线官方参考价快速比价'}
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -277,7 +319,7 @@ export function TripSavingsView({
                       输入如 清水寺、迪士尼、USJ、河口湖、银山温泉、上高地、富田农场，点选即串联下一站
                     </p>
                   </div>
-                  {tripStopIds.length > 0 && (
+                  {tripStops.length > 0 && (
                     <button
                       type="button"
                       onClick={() => {
@@ -357,7 +399,7 @@ export function TripSavingsView({
                           type="button"
                           onClick={() => {
                             setActivePresetId(preset.id);
-                            onSetTripStops(preset.stopIds, preset.tripDays);
+                            onSetTripStops(preset.stops, preset.tripDays);
                           }}
                           className={`flex flex-col rounded-xl border p-3 text-left transition-all ${
                             active
@@ -419,11 +461,11 @@ export function TripSavingsView({
                 </div>
               </section>
 
-              {/* Ordered Stops & Per-Leg Rail Fare Breakdown */}
+              {/* Ordered Multi-Day Stops & Per-Leg Rail Fare Breakdown */}
               <section className="rounded-2xl border border-[#E7E5E0] bg-white p-5 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)]">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-[#1C1917]">
-                    我的行程连线（{tripStopIds.length} 站 · {stationLegs.length}{' '}
+                    按天行程连线（{tripStops.length} 站 · {stationLegs.length}{' '}
                     段交通）
                   </h3>
                   <span className="text-xs font-semibold text-[#57534E]">
@@ -434,14 +476,14 @@ export function TripSavingsView({
                   </span>
                 </div>
 
-                {tripStopIds.length === 0 ? (
+                {tripStops.length === 0 ? (
                   <div className="mt-3 rounded-xl border border-dashed border-[#D6D3CD] bg-[#FAF9F6] py-8 text-center text-xs text-[#78716C]">
                     暂未添加站点。可在上方搜索景点加站、点击上方经典模板，或在「地图找券」页直接点选地图景点加入行程。
                   </div>
                 ) : (
                   <div className="mt-3 space-y-1.5">
-                    {tripStopIds.map((sid, idx) => {
-                      const st = STATION_BY_ID[sid];
+                    {tripStops.map((stop, idx) => {
+                      const st = STATION_BY_ID[stop.stationId];
                       if (!st) return null;
                       const leg = stationLegs[idx];
                       const breakdown =
@@ -450,12 +492,30 @@ export function TripSavingsView({
                           : undefined;
 
                       return (
-                        <div key={`${sid}-${idx}`}>
+                        <div key={`${stop.stationId}-${idx}`}>
                           <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E7E5E0] bg-[#FAF9F6] px-3 py-2">
-                            <div className="flex min-w-0 items-center gap-2.5">
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
                               <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#C9402C] font-mono text-xs font-extrabold text-white">
                                 {idx + 1}
                               </span>
+                              <select
+                                value={stop.day}
+                                onChange={(e) => {
+                                  setActivePresetId('');
+                                  onUpdateTripStopDay(idx, Number(e.target.value));
+                                }}
+                                aria-label={`调整第 ${idx + 1} 站天数`}
+                                className="shrink-0 rounded-md bg-[#1B365D]/10 px-2 py-1 font-mono text-[11px] font-bold text-[#1B365D] focus:outline-none"
+                              >
+                                {Array.from(
+                                  { length: Math.max(tripDays, stop.day) },
+                                  (_, dIdx) => dIdx + 1
+                                ).map((d) => (
+                                  <option key={d} value={d}>
+                                    第 {d} 天
+                                  </option>
+                                ))}
+                              </select>
                               <div className="min-w-0">
                                 <div className="truncate text-xs font-bold text-[#1C1917]">
                                   {st.name}
@@ -465,22 +525,54 @@ export function TripSavingsView({
                                 </div>
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActivePresetId('');
-                                onRemoveTripStopAt(idx);
-                              }}
-                              aria-label={`移除第 ${idx + 1} 站 ${st.name}`}
-                              className="rounded-full p-1.5 text-[#A8A29E] transition hover:bg-rose-50 hover:text-[#C9402C]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActivePresetId('');
+                                    onMoveTripStop(idx, -1);
+                                  }}
+                                  aria-label={`上移 ${st.name}`}
+                                  className="rounded p-1 text-[#A8A29E] transition hover:bg-[#EDEAE4] hover:text-[#1C1917]"
+                                >
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              {idx < tripStops.length - 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActivePresetId('');
+                                    onMoveTripStop(idx, 1);
+                                  }}
+                                  aria-label={`下移 ${st.name}`}
+                                  className="rounded p-1 text-[#A8A29E] transition hover:bg-[#EDEAE4] hover:text-[#1C1917]"
+                                >
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActivePresetId('');
+                                  onRemoveTripStopAt(idx);
+                                }}
+                                aria-label={`移除第 ${idx + 1} 站 ${st.name}`}
+                                className="rounded-full p-1.5 text-[#A8A29E] transition hover:bg-rose-50 hover:text-[#C9402C]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           {leg && (
                             <div className="my-1 ml-4 flex flex-wrap items-center justify-between gap-2 border-l-2 border-dashed border-[#D6D3CD] pl-4 text-[11px] text-[#57534E]">
                               <span>
+                                <span className="font-mono text-[10px] font-bold text-[#78716C]">
+                                  D{leg.day}
+                                </span>{' '}
+                                ·{' '}
                                 <strong className="text-[#1B365D]">
                                   {leg.modeLabel}
                                 </strong>{' '}
@@ -796,6 +888,21 @@ export function TripSavingsView({
                   <div className="mt-1 text-lg font-extrabold leading-snug">
                     {bestPlan.passes.map((p) => p.name).join(' + ')}
                   </div>
+                  {getActivationWindows(bestPlan).length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {getActivationWindows(bestPlan).map((win) => (
+                        <span
+                          key={win.passId}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-400/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-300/30"
+                        >
+                          <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                          {bestPlan.passes.length > 1
+                            ? `${win.passName.replace(/（.*?）/g, '')}：${win.label}`
+                            : `${win.variantLabel} · ${win.label}`}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-white/10 px-3.5 py-2.5">
                     <div>
                       <div className="text-[11px] text-white/70">
@@ -941,6 +1048,21 @@ export function TripSavingsView({
                           <div className="mt-1 text-[11px] text-[#78716C]">
                             {plan.variantLabels.join(' ＋ ')}
                           </div>
+                          {getActivationWindows(plan).length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {getActivationWindows(plan).map((win) => (
+                                <span
+                                  key={win.passId}
+                                  className="inline-flex items-center gap-1 rounded bg-[#1B365D]/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-[#1B365D]"
+                                >
+                                  <CalendarDays className="h-3 w-3" />
+                                  {plan.passes.length > 1
+                                    ? `${win.passName.replace(/（.*?）/g, '')}：${win.label}`
+                                    : win.label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold ${

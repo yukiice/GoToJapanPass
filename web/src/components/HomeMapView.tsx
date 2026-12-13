@@ -16,6 +16,10 @@ import {
   Plus,
   Trash2,
   Calculator,
+  Share2,
+  CalendarDays,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -35,6 +39,7 @@ import {
   MAP_STOP_PRESETS,
   buildLegsFromStopSequence,
   evaluateCustomStationTrip,
+  type TripStop,
 } from '../data/station-trip-engine';
 import {
   EXPRESS_POLICY_LABELS,
@@ -58,14 +63,17 @@ interface HomeMapViewProps {
   mapPassIds: string[];
   /** 外部控制的弹出面板状态（支持从 Tab B 或省钱算账跳回主页时直接弹出） */
   panelContext: MapPanelContext;
-  /** 用户在地图上串联的行程停靠站点顺序（与 Tab 3 双向同步） */
-  tripStopIds: string[];
+  /** 用户在地图上串联的按天行程停靠站点顺序（与 Tab 3 双向同步） */
+  tripStops: TripStop[];
   tripDays: number;
   onAddTripStop: (stationId: string) => void;
   onRemoveTripStopAt: (index: number) => void;
+  onUpdateTripStopDay: (index: number, day: number) => void;
+  onMoveTripStop: (index: number, delta: -1 | 1) => void;
   onClearTripStops: () => void;
-  onSetTripStops: (stopIds: string[], days?: number) => void;
+  onSetTripStops: (stops: TripStop[], days?: number) => void;
   onSetTripDays: (days: number) => void;
+  onShareTrip: (explicitPassIds?: string[]) => void;
   onSetPanelContext: (ctx: MapPanelContext) => void;
   onSetMapPassIds: (ids: string[]) => void;
   onToggleMapPass: (passId: string) => void;
@@ -121,13 +129,16 @@ export function HomeMapView({
   cnyRate,
   mapPassIds,
   panelContext,
-  tripStopIds,
+  tripStops,
   tripDays,
   onAddTripStop,
   onRemoveTripStopAt,
+  onUpdateTripStopDay,
+  onMoveTripStop,
   onClearTripStops,
   onSetTripStops,
   onSetTripDays,
+  onShareTrip,
   onSetPanelContext,
   onSetMapPassIds,
   onToggleMapPass,
@@ -376,10 +387,14 @@ export function HomeMapView({
     }
   };
 
-  // Live 572-station itinerary evaluation for map-selected stops
+  // Live 572-station multi-day itinerary evaluation for map-selected stops
+  const tripStopIds = useMemo(
+    () => tripStops.map((s) => s.stationId),
+    [tripStops]
+  );
   const tripLegs = useMemo(
-    () => buildLegsFromStopSequence(tripStopIds),
-    [tripStopIds]
+    () => buildLegsFromStopSequence(tripStops),
+    [tripStops]
   );
   const tripEval = useMemo(
     () => evaluateCustomStationTrip(tripLegs, tripDays),
@@ -866,17 +881,34 @@ export function HomeMapView({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                {tripStopIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClearTripStops();
-                      onSetMapPassIds([]);
-                    }}
-                    className="rounded-full px-2 py-1 text-[11px] font-semibold text-[#78716C] transition hover:bg-rose-50 hover:text-[#C9402C]"
-                  >
-                    清空
-                  </button>
+                {tripStops.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onShareTrip(
+                          tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0
+                            ? tripEval.bestPlan.passes.map((p) => p.id)
+                            : mapPassIds
+                        )
+                      }
+                      title="复制当前行程与推荐通票分享链接"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#1B365D]/10 px-2.5 py-1 text-[11px] font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
+                    >
+                      <Share2 className="h-3 w-3" />
+                      分享
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearTripStops();
+                        onSetMapPassIds([]);
+                      }}
+                      className="rounded-full px-2 py-1 text-[11px] font-semibold text-[#78716C] transition hover:bg-rose-50 hover:text-[#C9402C]"
+                    >
+                      清空
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -895,7 +927,7 @@ export function HomeMapView({
                 行程天数
               </span>
               <div className="inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
-                {[2, 3, 5, 7, 10, 14].map((d) => (
+                {[2, 3, 5, 6, 7, 10, 14].map((d) => (
                   <button
                     key={d}
                     type="button"
@@ -933,6 +965,20 @@ export function HomeMapView({
                     <>
                       <div className="mt-1.5 text-sm font-extrabold leading-snug">
                         {tripEval.bestPlan.passes.map((p) => p.name).join(' + ')}
+                      </div>
+                      {/* Optimal Pass Activation Day Window Badges */}
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {tripEval.bestPlan.activationWindows.map((win) => (
+                          <span
+                            key={win.passId}
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-400/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-300/30"
+                          >
+                            <CalendarDays className="h-3 w-3 shrink-0" />
+                            {tripEval.bestPlan!.passes.length > 1
+                              ? `${win.passName.replace(/（.*?）/g, '')}：${win.label}`
+                              : `${win.variantLabel} · ${win.label}`}
+                          </span>
+                        ))}
                       </div>
                       <div className="mt-2 flex items-baseline justify-between rounded-lg bg-white/10 px-3 py-2 text-xs">
                         <div>
@@ -996,8 +1042,8 @@ export function HomeMapView({
                   </div>
 
                   <div className="space-y-1.5">
-                    {tripStopIds.map((sid, idx) => {
-                      const st = STATION_BY_ID[sid];
+                    {tripStops.map((stop, idx) => {
+                      const st = STATION_BY_ID[stop.stationId];
                       if (!st) return null;
                       const leg = tripLegs[idx];
                       const legStatus =
@@ -1006,30 +1052,70 @@ export function HomeMapView({
                           : undefined;
 
                       return (
-                        <div key={`${sid}-${idx}`}>
-                          <div className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-inset ring-[#E7E5E0]">
-                            <div className="flex min-w-0 items-center gap-2">
+                        <div key={`${stop.stationId}-${idx}`}>
+                          <div className="flex items-center justify-between gap-1.5 rounded-lg bg-white px-2 py-1.5 ring-1 ring-inset ring-[#E7E5E0]">
+                            <div className="flex min-w-0 flex-1 items-center gap-1.5">
                               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C9402C] font-mono text-[10px] font-extrabold text-white">
                                 {idx + 1}
                               </span>
+                              <select
+                                value={stop.day}
+                                onChange={(e) =>
+                                  onUpdateTripStopDay(idx, Number(e.target.value))
+                                }
+                                aria-label={`第 ${idx + 1} 站天数`}
+                                className="shrink-0 rounded bg-[#1B365D]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1B365D] focus:outline-none"
+                              >
+                                {Array.from(
+                                  { length: Math.max(tripDays, stop.day) },
+                                  (_, dIdx) => dIdx + 1
+                                ).map((d) => (
+                                  <option key={d} value={d}>
+                                    D{d}
+                                  </option>
+                                ))}
+                              </select>
                               <span className="truncate text-xs font-bold text-[#1C1917]">
                                 {st.name}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => onRemoveTripStopAt(idx)}
-                              aria-label={`移除第 ${idx + 1} 站 ${st.name}`}
-                              className="rounded-full p-1 text-[#A8A29E] transition hover:bg-rose-50 hover:text-[#C9402C]"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => onMoveTripStop(idx, -1)}
+                                  aria-label={`上移 ${st.name}`}
+                                  className="rounded p-0.5 text-[#A8A29E] transition hover:bg-[#F5F3EF] hover:text-[#1C1917]"
+                                >
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              {idx < tripStops.length - 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => onMoveTripStop(idx, 1)}
+                                  aria-label={`下移 ${st.name}`}
+                                  className="rounded p-0.5 text-[#A8A29E] transition hover:bg-[#F5F3EF] hover:text-[#1C1917]"
+                                >
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onRemoveTripStopAt(idx)}
+                                aria-label={`移除第 ${idx + 1} 站 ${st.name}`}
+                                className="rounded-full p-1 text-[#A8A29E] transition hover:bg-rose-50 hover:text-[#C9402C]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
                           </div>
 
                           {leg && (
                             <div className="my-1 ml-3 flex items-center justify-between gap-2 border-l-2 border-dashed border-[#D6D3CD] pl-3 text-[10px] text-[#78716C]">
                               <span className="truncate">
-                                {leg.modeLabel} · 约 {leg.distanceKm} km · 单买{' '}
+                                D{leg.day} · {leg.modeLabel} · 约 {leg.distanceKm}{' '}
+                                km · 单买{' '}
                                 <strong className="text-[#44403C]">
                                   {fmtMoney(leg.oneWayJpy)}
                                 </strong>
@@ -1076,8 +1162,8 @@ export function HomeMapView({
                       key={preset.id}
                       type="button"
                       onClick={() => {
-                        onSetTripStops(preset.stopIds, preset.tripDays);
-                        const legs = buildLegsFromStopSequence(preset.stopIds);
+                        onSetTripStops(preset.stops, preset.tripDays);
+                        const legs = buildLegsFromStopSequence(preset.stops);
                         const ev = evaluateCustomStationTrip(legs, preset.tripDays);
                         if (ev.bestPlan && ev.bestPlan.savingJpy > 0) {
                           onSetMapPassIds(ev.bestPlan.passes.map((p) => p.id));
