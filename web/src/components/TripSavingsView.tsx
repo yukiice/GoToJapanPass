@@ -25,6 +25,9 @@ import {
   Columns3,
   Check,
   X,
+  Clock,
+  ExternalLink,
+  BookmarkCheck,
 } from 'lucide-react';
 import { formatCny, formatJpy } from '../data';
 import {
@@ -39,9 +42,11 @@ import {
   MAP_STOP_PRESETS,
   buildLegsFromStopSequence,
   evaluateCustomStationTrip,
+  formatDurationZh,
   type PassActivationWindow,
   type TripStop,
 } from '../data/station-trip-engine';
+import { getPassBookingGuide } from '../data/booking-channels';
 
 function getActivationWindows(plan: unknown): PassActivationWindow[] {
   if (
@@ -584,13 +589,81 @@ export function TripSavingsView({
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-semibold text-[#57534E]">
-                    单买估算：
-                    <strong className="ml-1 text-sm font-extrabold text-[#1C1917]">
-                      {fmt(stationEval.cashTotalJpy)}
-                    </strong>
-                  </span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {stationEval.totalDurationMinutes > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF9F6] px-2.5 py-0.5 text-[11px] font-semibold text-[#57534E] ring-1 ring-inset ring-[#E7E5E0]">
+                        <Clock className="h-3 w-3 text-[#1B365D]" />
+                        总车程约 {formatDurationZh(stationEval.totalDurationMinutes)}
+                      </span>
+                    )}
+                    <span className="text-xs font-semibold text-[#57534E]">
+                      单买估算：
+                      <strong className="ml-1 text-sm font-extrabold text-[#1C1917]">
+                        {fmt(stationEval.cashTotalJpy)}
+                      </strong>
+                    </span>
+                  </div>
                 </div>
+
+                {/* Daily Travel Pace & Overload Alerts */}
+                {stationEval.dailyPace.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-[#EFECE6] bg-[#FAF9F6] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#1C1917]">
+                        <Clock className="h-3.5 w-3.5 text-[#1B365D]" />
+                        每日车程耗时与行程节奏诊断
+                      </span>
+                      <span className="text-[10px] text-[#78716C]">
+                        绿色轻松 · 靛蓝适中 · 琥珀偏紧(3h+) · 朱红赶路预警(4.5h+)
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {stationEval.dailyPace.map((dp) => {
+                        const toneClass =
+                          dp.paceLevel === 'overload'
+                            ? 'border-[#C9402C]/40 bg-rose-50 text-[#C9402C]'
+                            : dp.paceLevel === 'tight'
+                              ? 'border-amber-300 bg-amber-50 text-amber-800'
+                              : dp.paceLevel === 'moderate'
+                                ? 'border-[#1B365D]/20 bg-white text-[#1B365D]'
+                                : 'border-emerald-200 bg-emerald-50/70 text-emerald-800';
+                        return (
+                          <div
+                            key={dp.day}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${toneClass}`}
+                          >
+                            <span className="font-mono font-extrabold">
+                              D{dp.day}
+                            </span>
+                            <span>{formatDurationZh(dp.totalMinutes)}</span>
+                            <span className="rounded bg-white/80 px-1.5 py-0.2 text-[10px] font-bold">
+                              {dp.paceLabel}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {stationEval.dailyPace.some((dp) => Boolean(dp.advice)) && (
+                      <div className="mt-2 space-y-1 border-t border-dashed border-[#E7E5E0] pt-2">
+                        {stationEval.dailyPace
+                          .filter((dp) => Boolean(dp.advice))
+                          .map((dp) => (
+                            <div
+                              key={dp.day}
+                              className={`flex items-start gap-1.5 text-[11px] leading-snug ${
+                                dp.paceLevel === 'overload'
+                                  ? 'font-semibold text-[#C9402C]'
+                                  : 'text-amber-800'
+                              }`}
+                            >
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              <span>{dp.advice}</span>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {tripStops.length === 0 ? (
                   <div className="mt-3 rounded-xl border border-dashed border-[#D6D3CD] bg-[#FAF9F6] py-8 text-center text-xs text-[#78716C]">
@@ -694,7 +767,8 @@ export function TripSavingsView({
                                     <strong className="text-[#1B365D]">
                                       {leg.modeLabel}
                                     </strong>{' '}
-                                    · 约 {leg.distanceKm} km · 单买约{' '}
+                                    · 约 {formatDurationZh(leg.durationMinutes)}（
+                                    {leg.distanceKm} km）· 单买约{' '}
                                     <strong
                                       className={
                                         leg.isCustomFare
@@ -1262,6 +1336,80 @@ export function TripSavingsView({
               </div>
             )}
           </section>
+
+          {/* 2026 Official Booking & Seat Reservation Direct Guide for Recommended Plan */}
+          {bestSavesMoney && bestPlan && activeLegCount > 0 && (
+            <section className="rounded-2xl border border-[#1B365D]/20 bg-white p-5 shadow-[0_2px_10px_-4px_rgba(27,54,93,0.08)]">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1B365D]">
+                  <BookmarkCheck className="h-4 w-4 text-[#C9402C]" />
+                  推荐方案 2026 购票与指定席预约直达
+                </h3>
+                <span className="text-[10.5px] font-semibold text-[#78716C]">
+                  官方入口 · 防踩坑
+                </span>
+              </div>
+              <div className="mt-3 space-y-3">
+                {bestPlan.passes.map((pass) => {
+                  const guide = getPassBookingGuide(pass);
+                  return (
+                    <div
+                      key={pass.id}
+                      className="rounded-xl border border-[#E7E5E0] bg-[#FAF9F6] p-3.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-xs font-extrabold text-[#1C1917]">
+                          {pass.name}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            guide.seatPolicy.level === 'required'
+                              ? 'bg-rose-50 text-[#C9402C]'
+                              : guide.seatPolicy.level === 'recommended'
+                                ? 'bg-amber-50 text-amber-800'
+                                : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {guide.seatPolicy.badge}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {guide.officialLinks.map((lnk) => (
+                          <a
+                            key={lnk.url}
+                            href={lnk.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#1B365D]/25 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
+                          >
+                            {lnk.label}
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                          </a>
+                        ))}
+                      </div>
+
+                      <div className="mt-2 space-y-1 text-[11px] leading-relaxed text-[#57534E]">
+                        <div>
+                          <strong className="text-[#1C1917]">预约窗口：</strong>
+                          {guide.seatPolicy.advanceWindow}
+                        </div>
+                        <div>
+                          <strong className="text-[#1C1917]">取票/刷码：</strong>
+                          {guide.pickupMethod}
+                        </div>
+                        {guide.actionTips[0] && (
+                          <div className="rounded-lg bg-white/80 px-2.5 py-1.5 text-[10.5px] font-medium text-[#44403C] ring-1 ring-inset ring-[#E7E5E0]">
+                            💡 {guide.actionTips[0]}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* Top 5 Candidate Plans Breakdown */}
           {activeEval.plans.length > 0 && (

@@ -1,8 +1,10 @@
 import { formatCny, formatJpy } from '../data';
+import { getPassBookingGuide } from '../data/booking-channels';
 import { STATION_BY_ID } from '../data/map-topology';
-import type {
-  CustomTripEvaluation,
-  TripStop,
+import {
+  formatDurationZh,
+  type CustomTripEvaluation,
+  type TripStop,
 } from '../data/station-trip-engine';
 
 interface PrintableTripSheetProps {
@@ -54,7 +56,10 @@ export function PrintableTripSheet({
             </h1>
           </div>
           <div className="text-right text-xs text-[#57534E]">
-            <div>共 {stops.length} 站 · {evaluation.legs.length} 段交通</div>
+            <div>
+              共 {stops.length} 站 · {evaluation.legs.length} 段交通 · 车程约{' '}
+              {formatDurationZh(evaluation.totalDurationMinutes)}
+            </div>
             <div className="mt-0.5 text-[10px]">
               导出日期：{new Date().toLocaleDateString('zh-CN')}
             </div>
@@ -109,6 +114,7 @@ export function PrintableTripSheet({
             <div className="mt-2 space-y-2">
               {best.activationWindows.map((win, i) => {
                 const p = best.passes[i];
+                const guide = p ? getPassBookingGuide(p) : null;
                 return (
                   <div
                     key={win.passId}
@@ -118,6 +124,11 @@ export function PrintableTripSheet({
                       <div className="text-xs font-bold text-[#1C1917]">
                         ☐ {win.passName}（{win.variantLabel}）
                       </div>
+                      {guide && (
+                        <div className="mt-0.5 text-[10px] text-[#57534E]">
+                          预约与取票：{guide.seatPolicy.badge} · {guide.pickupMethod}
+                        </div>
+                      )}
                       {p?.surchargeNotes?.[0] && (
                         <div className="mt-0.5 text-[10px] text-[#57534E]">
                           乘车提示：{p.surchargeNotes[0]}
@@ -171,7 +182,8 @@ export function PrintableTripSheet({
                       {leg.fromName} → {leg.toName}
                     </td>
                     <td className="px-2 py-1.5 text-[#57534E]">
-                      {leg.modeLabel}（约 {leg.distanceKm}km）
+                      {leg.modeLabel}（约 {formatDurationZh(leg.durationMinutes)} /{' '}
+                      {leg.distanceKm}km）
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono font-bold">
                       {fmt(leg.oneWayJpy)}

@@ -22,6 +22,8 @@ import {
   ChevronDown,
   FileText,
   Printer,
+  Clock,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -41,6 +43,7 @@ import {
   MAP_STOP_PRESETS,
   buildLegsFromStopSequence,
   evaluateCustomStationTrip,
+  formatDurationZh,
   type TripStop,
 } from '../data/station-trip-engine';
 import {
@@ -1120,11 +1123,30 @@ export function HomeMapView({
                           </strong>
                         </div>
                         <div className="text-right text-[11px] text-white/75">
-                          全单买 {fmtMoney(tripEval.cashTotalJpy)} · 覆盖{' '}
-                          {tripEval.bestPlan.coveredLegCount}/
-                          {tripEval.bestPlan.totalLegCount} 段
+                          全单买 {fmtMoney(tripEval.cashTotalJpy)} · 总车程约{' '}
+                          {formatDurationZh(tripEval.totalDurationMinutes)}
                         </div>
                       </div>
+                      {tripEval.dailyPace.some(
+                        (p) => p.paceLevel === 'overload' || p.paceLevel === 'tight'
+                      ) && (
+                        <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-400/20 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-100">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                          <span>
+                            {tripEval.dailyPace
+                              .filter(
+                                (p) =>
+                                  p.paceLevel === 'overload' ||
+                                  p.paceLevel === 'tight'
+                              )
+                              .map(
+                                (p) =>
+                                  `D${p.day} ${p.paceLabel}（${formatDurationZh(p.totalMinutes)}）`
+                              )
+                              .join(' · ')}
+                          </span>
+                        </div>
+                      )}
                       <div className="mt-2.5 flex items-center gap-2">
                         <button
                           type="button"
@@ -1245,12 +1267,15 @@ export function HomeMapView({
 
                           {leg && (
                             <div className="my-1 ml-3 flex items-center justify-between gap-2 border-l-2 border-dashed border-[#D6D3CD] pl-3 text-[10px] text-[#78716C]">
-                              <span className="truncate">
-                                D{leg.day} · {leg.modeLabel} · 约 {leg.distanceKm}{' '}
-                                km · 单买{' '}
-                                <strong className="text-[#44403C]">
-                                  {fmtMoney(leg.oneWayJpy)}
-                                </strong>
+                              <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                                <span className="truncate">
+                                  D{leg.day} · {leg.modeLabel} ·{' '}
+                                  <Clock className="inline h-2.5 w-2.5 align-text-top text-[#78716C]" />{' '}
+                                  {formatDurationZh(leg.durationMinutes)} · 单买{' '}
+                                  <strong className="text-[#44403C]">
+                                    {fmtMoney(leg.oneWayJpy)}
+                                  </strong>
+                                </span>
                               </span>
                               {legStatus && (
                                 <span

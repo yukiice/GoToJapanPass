@@ -21,12 +21,34 @@ export interface CustomStationLeg {
   toName: string;
   day: number;
   distanceKm: number;
+  durationMinutes: number;
   modeLabel: string;
   oneWayJpy: number;
   estimatedOneWayJpy: number;
   isCustomFare?: boolean;
   count: number; // 1 = 单程, 2 = 往返
   pathCoords: [number, number][];
+}
+
+export type PaceLevel = 'relaxed' | 'moderate' | 'tight' | 'overload';
+
+export interface DailyPaceSummary {
+  day: number;
+  legCount: number;
+  totalMinutes: number;
+  totalKm: number;
+  totalCashJpy: number;
+  paceLevel: PaceLevel;
+  paceLabel: string;
+  advice?: string;
+}
+
+export function formatDurationZh(minutes: number): string {
+  const m = Math.max(1, Math.round(minutes));
+  if (m < 60) return `${m}分钟`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem === 0 ? `${h}小时` : `${h}h${rem}m`;
 }
 
 export interface LegCoverageStatus {
@@ -65,6 +87,8 @@ export interface CustomEvaluatedPlan {
 export interface CustomTripEvaluation {
   legs: CustomStationLeg[];
   cashTotalJpy: number;
+  totalDurationMinutes: number;
+  dailyPace: DailyPaceSummary[];
   plans: CustomEvaluatedPlan[];
   bestPlan: CustomEvaluatedPlan | null;
   nationalJrBenchmark: CustomEvaluatedPlan | null;
@@ -171,6 +195,108 @@ const EXACT_FARE_ANCHORS: Record<string, { jpy: number; modeLabel: string }> = {
   'hakata|nagasaki': { jpy: 6050, modeLabel: '西九州新干线' },
   'hakata|kagoshima': { jpy: 10940, modeLabel: '九州新干线' },
 };
+
+/** Official realistic one-way duration anchors in minutes (undirected pairs) */
+const EXACT_DURATION_ANCHORS: Record<string, number> = {
+  'nrt|tokyo': 53,
+  'nrt|shinjuku': 82,
+  'nrt|shibuya': 76,
+  'nrt|shinagawa': 68,
+  'nrt|ueno': 41,
+  'nrt|nippori': 36,
+  'hnd|shinagawa': 15,
+  'hnd|hamamatsucho': 18,
+  'hnd|tokyo': 28,
+  'maihama|tokyo': 16,
+  'maihama|shinjuku': 42,
+  'karuizawa|tokyo': 68,
+  'echigo-yuzawa|tokyo': 77,
+  'kawaguchiko|shinjuku': 115,
+  'kawaguchiko|tokyo': 125,
+  'hakone-yumoto|shinjuku': 85,
+  'kamakura|shinjuku': 58,
+  'kamakura-kokomae|shinjuku': 78,
+  'asakusa|nikko': 110,
+  'nikko|shinjuku': 120,
+  'shimoda|tokyo': 160,
+  'kyoto|tokyo': 135,
+  'osaka|tokyo': 150,
+  'shin-osaka|tokyo': 147,
+  'nagoya|tokyo': 95,
+  'sendai|tokyo': 92,
+  'shin-aomori|tokyo': 195,
+  'oishida|tokyo': 205,
+  'kanazawa|tokyo': 150,
+  'kanazawa|karuizawa': 105,
+  'kanazawa|kyoto': 135,
+  'kanazawa|osaka': 160,
+  'nagoya|takayama': 145,
+  'shirakawago|takayama': 50,
+  'kanazawa|shirakawago': 75,
+  'shinano-omachi|toyama': 360,
+  'kix|kyoto': 75,
+  'kix|shin-osaka': 50,
+  'kix|osaka': 52,
+  'kix|namba': 38,
+  'osaka|usj': 12,
+  'kyoto|osaka': 29,
+  'nara|osaka': 45,
+  'kobe|osaka': 22,
+  'kinosaki|osaka': 165,
+  'amanohashidate|kyoto': 130,
+  'okayama|shin-osaka': 48,
+  'hiroshima|shin-osaka': 82,
+  'hiroshima|osaka': 88,
+  'hiroshima|miyajima': 42,
+  'cts|sapporo': 37,
+  'otaru|sapporo': 34,
+  'noboribetsu|sapporo': 75,
+  'hakodate|noboribetsu': 155,
+  'hakodate|sapporo': 225,
+  'asahikawa|sapporo': 85,
+  'furano|sapporo': 120,
+  'nakafurano|sapporo': 115,
+  'hakata|yufuin': 135,
+  'beppu|hakata': 120,
+  'hakata|kumamoto': 38,
+  'hakata|nagasaki': 85,
+  'hakata|kagoshima': 85,
+};
+
+function estimateDurationMinutes(
+  stA: MapStation,
+  stB: MapStation,
+  km: number,
+  mode: CorridorMode
+): number {
+  const exact = EXACT_DURATION_ANCHORS[anchorKey(stA.id, stB.id)];
+  if (exact !== undefined) return exact;
+
+  if (stA.region === 'okinawa' && stB.region === 'okinawa') {
+    return Math.max(8, Math.round(6 + km / 0.45));
+  }
+  if (stA.region === 'okinawa' || stB.region === 'okinawa') {
+    return 155; // Cross-sea domestic flight + airport buffer
+  }
+  switch (mode) {
+    case 'shinkansen':
+      return Math.max(18, Math.round(12 + km / 3.3));
+    case 'jr':
+      return km > 60
+        ? Math.round(10 + km / 1.32)
+        : Math.max(8, Math.round(6 + km / 0.85));
+    case 'private':
+      return Math.max(8, Math.round(7 + km / 0.92));
+    case 'subway':
+      return Math.max(7, Math.round(5 + km / 0.52));
+    case 'bus':
+      return Math.max(12, Math.round(10 + km / 0.78));
+    case 'ferry':
+      return Math.max(15, Math.round(14 + km / 0.45));
+    case 'ropeway':
+      return Math.max(12, Math.round(8 + km / 0.25));
+  }
+}
 
 function anchorKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
@@ -380,6 +506,13 @@ export function buildCustomStationLeg(
     }
   }
 
+  const durationMinutes = estimateDurationMinutes(
+    stA,
+    stB,
+    route.totalKm,
+    route.dominantMode
+  );
+
   return {
     id: `${fromId}->${toId}`,
     fromId,
@@ -388,6 +521,7 @@ export function buildCustomStationLeg(
     toName: stB.name.replace(/（.*?）/g, '').trim(),
     day,
     distanceKm: route.totalKm,
+    durationMinutes,
     modeLabel,
     oneWayJpy,
     estimatedOneWayJpy: oneWayJpy,
@@ -680,6 +814,67 @@ function evaluateChosenWindows(
   };
 }
 
+function computeDailyPace(legs: CustomStationLeg[]): {
+  totalDurationMinutes: number;
+  dailyPace: DailyPaceSummary[];
+} {
+  const byDay = new Map<
+    number,
+    { legCount: number; minutes: number; km: number; cashJpy: number }
+  >();
+  let totalDurationMinutes = 0;
+
+  for (const leg of legs) {
+    const mins = leg.durationMinutes * leg.count;
+    totalDurationMinutes += mins;
+    const prev = byDay.get(leg.day) ?? {
+      legCount: 0,
+      minutes: 0,
+      km: 0,
+      cashJpy: 0,
+    };
+    prev.legCount += 1;
+    prev.minutes += mins;
+    prev.km = Math.round((prev.km + leg.distanceKm * leg.count) * 10) / 10;
+    prev.cashJpy += leg.oneWayJpy * leg.count;
+    byDay.set(leg.day, prev);
+  }
+
+  const dailyPace: DailyPaceSummary[] = Array.from(byDay.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([day, agg]) => {
+      let paceLevel: PaceLevel = 'relaxed';
+      let paceLabel = '轻松';
+      let advice: string | undefined;
+
+      if (agg.minutes > 270) {
+        paceLevel = 'overload';
+        paceLabel = '赶路预警';
+        advice = `第 ${day} 天纯乘车约 ${formatDurationZh(agg.minutes)}，建议拆成两天或就近住宿一晚，减少折返`;
+      } else if (agg.minutes > 185) {
+        paceLevel = 'tight';
+        paceLabel = '车程偏紧';
+        advice = `第 ${day} 天纯乘车约 ${formatDurationZh(agg.minutes)}，建议提前预约特急班次并留足换乘时间`;
+      } else if (agg.minutes > 95) {
+        paceLevel = 'moderate';
+        paceLabel = '适中';
+      }
+
+      return {
+        day,
+        legCount: agg.legCount,
+        totalMinutes: agg.minutes,
+        totalKm: agg.km,
+        totalCashJpy: agg.cashJpy,
+        paceLevel,
+        paceLabel,
+        advice,
+      };
+    });
+
+  return { totalDurationMinutes, dailyPace };
+}
+
 /**
  * Evaluate ANY ordered multi-day station legs across all 77 passes and smart 2-pass combos
  * with automatic sliding-window activation day optimization (1 adult default).
@@ -688,11 +883,14 @@ export function evaluateCustomStationTrip(
   legs: CustomStationLeg[],
   tripDays: number
 ): CustomTripEvaluation {
+  const { totalDurationMinutes, dailyPace } = computeDailyPace(legs);
   const cashTotalJpy = legs.reduce((s, l) => s + l.oneWayJpy * l.count, 0);
   if (legs.length === 0 || cashTotalJpy === 0) {
     return {
       legs,
       cashTotalJpy: 0,
+      totalDurationMinutes,
+      dailyPace,
       plans: [],
       bestPlan: null,
       nationalJrBenchmark: null,
@@ -819,6 +1017,8 @@ export function evaluateCustomStationTrip(
   return {
     legs,
     cashTotalJpy,
+    totalDurationMinutes,
+    dailyPace,
     plans: sorted.slice(0, 5),
     bestPlan: sorted[0] ?? null,
     nationalJrBenchmark,

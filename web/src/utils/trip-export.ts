@@ -1,8 +1,10 @@
 import { formatCny, formatJpy } from '../data';
+import { getPassBookingGuide } from '../data/booking-channels';
 import { STATION_BY_ID } from '../data/map-topology';
-import type {
-  CustomTripEvaluation,
-  TripStop,
+import {
+  formatDurationZh,
+  type CustomTripEvaluation,
+  type TripStop,
 } from '../data/station-trip-engine';
 
 export interface ExportItineraryParams {
@@ -49,7 +51,7 @@ export function buildItineraryMarkdown({
   lines.push('## 一、核心省钱结论');
   lines.push('');
   lines.push(
-    `- **行程规模**：共 ${stops.length} 站 · ${evaluation.legs.length} 段城际/市内交通 · 预计 ${tripDays} 天`
+    `- **行程规模**：共 ${stops.length} 站 · ${evaluation.legs.length} 段城际/市内交通 · 预计 ${tripDays} 天 · 累计纯乘车约 ${formatDurationZh(evaluation.totalDurationMinutes)}`
   );
   lines.push(
     `- **全程单买 / IC 卡参考总价**：${fmt(evaluation.cashTotalJpy)}`
@@ -68,11 +70,23 @@ export function buildItineraryMarkdown({
     lines.push('');
     best.activationWindows.forEach((win, i) => {
       const passObj = best.passes[i];
+      const guide = passObj ? getPassBookingGuide(passObj) : null;
       const surchargeTip =
         passObj?.surchargeNotes?.[0] ?? '通票包含区间内直接刷卡/走人工通道';
       lines.push(
         `- **${win.passName}**（${win.variantLabel}）→ **${win.label}**`
       );
+      if (guide) {
+        lines.push(
+          `  - 预约规则：${guide.seatPolicy.badge}（${guide.seatPolicy.advanceWindow}）`
+        );
+        lines.push(`  - 取票方式：${guide.pickupMethod}`);
+        if (guide.officialLinks[0]) {
+          lines.push(
+            `  - 官方直达：[${guide.officialLinks[0].label}](${guide.officialLinks[0].url})`
+          );
+        }
+      }
       lines.push(`  - 乘车提示：${surchargeTip}`);
     });
   } else {
@@ -107,7 +121,14 @@ export function buildItineraryMarkdown({
     lines.push('');
   }
 
-  lines.push('| 天数 | 区间 | 交通方式 | 距离 | 单买参考 | 通票覆盖情况 |');
+  if (evaluation.dailyPace.length > 0) {
+    lines.push(
+      `> 每日车程节奏：${evaluation.dailyPace.map((dp) => `D${dp.day} ${formatDurationZh(dp.totalMinutes)}(${dp.paceLabel})`).join(' · ')}`
+    );
+    lines.push('');
+  }
+
+  lines.push('| 天数 | 区间 | 交通方式 | 耗时 / 距离 | 单买参考 | 通票覆盖情况 |');
   lines.push('| :---: | :--- | :--- | ---: | ---: | :--- |');
 
   evaluation.legs.forEach((leg, idx) => {
@@ -123,7 +144,7 @@ export function buildItineraryMarkdown({
           ? `⚠️ 需补特急券 ${fmtShort(bd.surchargeJpy)}`
           : '➖ 未覆盖（单买）';
     lines.push(
-      `| 第 ${leg.day} 天 | ${leg.fromName} → ${leg.toName} | ${leg.modeLabel} | 约 ${leg.distanceKm} km | ${fareNote} | ${covText} |`
+      `| 第 ${leg.day} 天 | ${leg.fromName} → ${leg.toName} | ${leg.modeLabel} | 约 ${formatDurationZh(leg.durationMinutes)} / ${leg.distanceKm} km | ${fareNote} | ${covText} |`
     );
   });
 

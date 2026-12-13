@@ -17,6 +17,9 @@ import {
   Copy,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
+  Clock,
+  BookmarkCheck,
 } from 'lucide-react';
 import {
   CATEGORY_LABELS,
@@ -26,6 +29,7 @@ import {
   type PassItem,
 } from '../types/pass';
 import { formatCny, formatJpy } from '../data';
+import { getPassBookingGuide } from '../data/booking-channels';
 import { JapanPassMap } from './JapanPassMap';
 
 interface PassDetailDrawerProps {
@@ -540,6 +544,91 @@ export function PassDetailDrawer({
                   </section>
                 )}
               </div>
+
+              {/* 2026 Official Booking & Seat Reservation Direct Guide */}
+              {(() => {
+                const guide = getPassBookingGuide(pass);
+                return (
+                  <section className="rounded-2xl border border-[#1B365D]/20 bg-white p-5 shadow-[0_2px_12px_-6px_rgba(27,54,93,0.12)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1B365D]">
+                        <BookmarkCheck className="h-4 w-4 text-[#C9402C]" />
+                        2026 官方购票与指定席预约指引
+                      </h3>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                          guide.seatPolicy.level === 'required'
+                            ? 'bg-rose-50 text-[#C9402C]'
+                            : guide.seatPolicy.level === 'recommended'
+                              ? 'bg-amber-50 text-amber-800'
+                              : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {guide.seatPolicy.badge}
+                      </span>
+                    </div>
+
+                    {/* Official Direct Links */}
+                    <div className="mt-3 space-y-2">
+                      {guide.officialLinks.map((lnk) => (
+                        <a
+                          key={lnk.url}
+                          href={lnk.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-center justify-between gap-3 rounded-xl border border-[#E7E5E0] bg-[#FAF9F6] px-3.5 py-2.5 transition hover:border-[#1B365D] hover:bg-[#1B365D]/[0.04]"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#1B365D] group-hover:underline">
+                              {lnk.label}
+                            </div>
+                            <div className="mt-0.5 text-[11px] leading-snug text-[#57534E]">
+                              {lnk.note}
+                            </div>
+                          </div>
+                          <ExternalLink className="h-4 w-4 shrink-0 text-[#78716C] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#1B365D]" />
+                        </a>
+                      ))}
+                    </div>
+
+                    {/* Reservation Window & Pickup Details */}
+                    <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="rounded-xl bg-[#FAF9F6] p-3 text-xs">
+                        <div className="flex items-center gap-1 font-bold text-[#1C1917]">
+                          <Clock className="h-3.5 w-3.5 text-[#1B365D]" />
+                          预约窗口与规则
+                        </div>
+                        <div className="mt-1 text-[11px] font-semibold text-[#1B365D]">
+                          {guide.seatPolicy.advanceWindow}
+                        </div>
+                        <p className="mt-1 leading-relaxed text-[#57534E]">
+                          {guide.seatPolicy.detail}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#FAF9F6] p-3 text-xs">
+                        <div className="flex items-center gap-1 font-bold text-[#1C1917]">
+                          <Ticket className="h-3.5 w-3.5 text-[#1B365D]" />
+                          取票 / 刷卡实操
+                        </div>
+                        <p className="mt-1 leading-relaxed text-[#57534E]">
+                          {guide.pickupMethod}
+                        </p>
+                      </div>
+                    </div>
+
+                    {guide.actionTips.length > 0 && (
+                      <ul className="mt-3 space-y-1.5 border-t border-dashed border-[#E7E5E0] pt-2.5 text-xs text-[#44403C]">
+                        {guide.actionTips.map((tip) => (
+                          <li key={tip} className="flex items-start gap-1.5 leading-relaxed">
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#C9402C]" />
+                            <span>{tip}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })()}
 
               {/* Destinations */}
               <section className="rounded-2xl border border-[#E7E5E0] bg-white p-5">
