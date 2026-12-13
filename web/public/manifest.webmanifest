@@ -1,0 +1,19 @@
+{
+  "name": "GoToJapanPass · 日本交通省钱通票指南",
+  "short_name": "GoToJapanPass",
+  "description": "572 站日本全国交互地图、77 款 2026 通票比价、按天行程连线与离线省钱攻略",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#1B365D",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

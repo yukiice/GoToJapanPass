@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Clock,
   BookmarkCheck,
+  Gift,
 } from 'lucide-react';
 import {
   CATEGORY_LABELS,
@@ -30,6 +31,7 @@ import {
 } from '../types/pass';
 import { formatCny, formatJpy } from '../data';
 import { getPassBookingGuide } from '../data/booking-channels';
+import { getPassPerks } from '../data/pass-perks';
 import { JapanPassMap } from './JapanPassMap';
 
 interface PassDetailDrawerProps {
@@ -544,6 +546,53 @@ export function PassDetailDrawer({
                   </section>
                 )}
               </div>
+
+              {/* Attraction Free-Entry & Discount Perks (if applicable) */}
+              {(() => {
+                const perkData = getPassPerks(pass.id);
+                if (!perkData) return null;
+                return (
+                  <section className="rounded-2xl border border-amber-200 bg-amber-50/45 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-amber-950">
+                        <Gift className="h-4 w-4 text-[#C9402C]" />
+                        附带景点免票与体验福利
+                      </h3>
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-900">
+                        {perkData.badgeText}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-amber-950/85">
+                      {perkData.headline}
+                    </p>
+                    <div className="mt-3 space-y-2">
+                      {perkData.perks.map((item) => (
+                        <div
+                          key={item.name}
+                          className="flex items-start justify-between gap-3 rounded-xl border border-amber-200/70 bg-white/90 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#1C1917]">
+                              {item.name}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-[#57534E]">
+                              {item.detail}
+                            </div>
+                          </div>
+                          {item.estValueJpy && (
+                            <span className="shrink-0 rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-bold text-emerald-700">
+                              约值{' '}
+                              {currency === 'JPY'
+                                ? formatJpy(item.estValueJpy)
+                                : formatCny(item.estValueJpy, cnyRate)}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })()}
 
               {/* 2026 Official Booking & Seat Reservation Direct Guide */}
               {(() => {

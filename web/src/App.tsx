@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -20,6 +28,8 @@ import {
   Map as MapIcon,
   Calculator,
   Ticket,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -40,9 +50,6 @@ import {
   type RegionId,
 } from './types/pass';
 import { PassCard } from './components/PassCard';
-import { PassTable } from './components/PassTable';
-import { PassDetailDrawer } from './components/PassDetailDrawer';
-import { CompareModal } from './components/CompareModal';
 import { HighlightText } from './components/HighlightText';
 import { Toast, type ToastMessage } from './components/Toast';
 import { HomeMapView, type MapPanelContext } from './components/HomeMapView';
@@ -60,7 +67,24 @@ import {
 } from './utils/trip-storage';
 import { buildItineraryMarkdown } from './utils/trip-export';
 import { PrintableTripSheet } from './components/PrintableTripSheet';
-import { TripSavingsView } from './components/TripSavingsView';
+
+// Lazy-load secondary heavy views & modals to speed up initial map first-paint
+const PassTable = lazy(() =>
+  import('./components/PassTable').then((m) => ({ default: m.PassTable }))
+);
+const PassDetailDrawer = lazy(() =>
+  import('./components/PassDetailDrawer').then((m) => ({
+    default: m.PassDetailDrawer,
+  }))
+);
+const CompareModal = lazy(() =>
+  import('./components/CompareModal').then((m) => ({ default: m.CompareModal }))
+);
+const TripSavingsView = lazy(() =>
+  import('./components/TripSavingsView').then((m) => ({
+    default: m.TripSavingsView,
+  }))
+);
 
 type MainTab = 'map' | 'passes' | 'planner';
 type SortOption = 'popular' | 'price_asc' | 'price_desc' | 'daily_asc';
@@ -161,6 +185,13 @@ export default function App() {
     initialHydration.currency ?? 'JPY'
   );
   const [cnyRate, setCnyRate] = useState(initialHydration.cnyRate ?? 4.8);
+  const [fxUpdatedLabel, setFxUpdatedLabel] = useState<string | undefined>(
+    undefined
+  );
+  const [isRefreshingFx, setIsRefreshingFx] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
 
   const [activePass, setActivePass] = useState<PassItem | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -196,6 +227,48 @@ export default function App() {
       cnyRate,
     });
   }, [tripStops, tripDays, fareOverrides, currency, cnyRate]);
+
+  // Monitor online/offline state for PWA subway/flight offline banner
+  useEffect(() => {
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+    };
+  }, []);
+
+  const handleRefreshFxRate = useCallback(async () => {
+    if (isRefreshingFx) return;
+    setIsRefreshingFx(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch('https://open.er-api.com/v6/latest/JPY', {
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error('FX HTTP error');
+      const data = (await res.json()) as {
+        rates?: { CNY?: number };
+      };
+      const per100 = Number(data?.rates?.CNY) * 100;
+      if (Number.isFinite(per100) && per100 > 2 && per100 < 10) {
+        const rounded = Math.round(per100 * 100) / 100;
+        setCnyRate(rounded);
+        setFxUpdatedLabel('今日实时');
+        pushToast(`已同步实时参考汇率：100 JPY ≈ ¥${rounded.toFixed(2)} RMB`, 'success');
+      } else {
+        throw new Error('Invalid FX range');
+      }
+    } catch {
+      pushToast('离线或汇率接口超时，继续使用当前本地参考汇率', 'info');
+    } finally {
+      window.clearTimeout(timer);
+      setIsRefreshingFx(false);
+    }
+  }, [isRefreshingFx, pushToast]);
 
   const handleAddTripStop = useCallback(
     (stationId: string) => {
@@ -721,6 +794,12 @@ export default function App() {
 
       {/* Top Sticky Navbar with Prominent Main Tabs */}
       <header className="sticky top-0 z-30 border-b border-[#E7E5E0]/95 bg-[#FAF9F6]/92 backdrop-blur-md">
+        {isOffline && (
+          <div className="flex items-center justify-center gap-1.5 bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-950">
+            <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
+            离线模式 · 已缓存的 77 款通票、572 站数据与本地行程均可正常查阅与算账
+          </div>
+        )}
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
           {/* Brand */}
           <button
@@ -830,6 +909,18 @@ export default function App() {
                   className="w-9 bg-transparent text-center font-mono font-bold text-[#1C1917] focus:outline-none"
                 />
                 <span>元</span>
+                <button
+                  type="button"
+                  onClick={handleRefreshFxRate}
+                  disabled={isRefreshingFx}
+                  title="拉取当日最新 JPY→CNY 实时汇率"
+                  aria-label="刷新实时汇率"
+                  className="ml-0.5 rounded-full p-0.5 text-[#78716C] transition hover:bg-[#F5F3EF] hover:text-[#1B365D] disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${isRefreshingFx ? 'animate-spin text-[#1B365D]' : ''}`}
+                  />
+                </button>
               </motion.div>
             )}
 
@@ -1580,19 +1671,27 @@ export default function App() {
                   </AnimatePresence>
                 </div>
               ) : (
-                <PassTable
-                  passes={filteredPasses}
-                  searchQuery={committedQuery}
-                  currency={currency}
-                  cnyRate={cnyRate}
-                  compareIds={compareIds}
-                  onSelect={setActivePass}
-                  onViewOnMap={openPassOnHomeMap}
-                  onToggleCompare={toggleCompare}
-                  onCompareLimit={() =>
-                    pushToast('最多同时对比 4 款通票，请先移出一款', 'info')
+                <Suspense
+                  fallback={
+                    <div className="rounded-2xl border border-[#E7E5E0] bg-white p-10 text-center text-xs text-[#78716C]">
+                      正在加载高密度比价表…
+                    </div>
                   }
-                />
+                >
+                  <PassTable
+                    passes={filteredPasses}
+                    searchQuery={committedQuery}
+                    currency={currency}
+                    cnyRate={cnyRate}
+                    compareIds={compareIds}
+                    onSelect={setActivePass}
+                    onViewOnMap={openPassOnHomeMap}
+                    onToggleCompare={toggleCompare}
+                    onCompareLimit={() =>
+                      pushToast('最多同时对比 4 款通票，请先移出一款', 'info')
+                    }
+                  />
+                </Suspense>
               )}
             </div>
           </main>
@@ -1612,29 +1711,40 @@ export default function App() {
               </p>
             </div>
           </div>
-          <TripSavingsView
-            currency={currency}
-            cnyRate={cnyRate}
-            tripStops={tripStops}
-            tripDays={tripDays}
-            fareOverrides={fareOverrides}
-            onAddTripStop={handleAddTripStop}
-            onRemoveTripStopAt={handleRemoveTripStopAt}
-            onUpdateTripStopDay={handleUpdateTripStopDay}
-            onMoveTripStop={handleMoveTripStop}
-            onSetLegFareOverride={handleSetLegFareOverride}
-            onResetAllFareOverrides={handleResetAllFareOverrides}
-            onClearTripStops={handleClearTripStops}
-            onSetTripStops={handleSetTripStops}
-            onSetTripDays={setTripDays}
-            onShareTrip={handleShareTrip}
-            onExportMarkdown={handleExportMarkdown}
-            onPrintItinerary={handlePrintItinerary}
-            onViewPlanOnMap={openPassesOnHomeMap}
-            onViewTripPlanOnMap={openTripPlanOnHomeMap}
-            onInspectPass={setActivePass}
-            onComparePasses={compareOverlaidPasses}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-2xl border border-[#E7E5E0] bg-white p-12 text-center text-xs text-[#78716C]">
+                正在加载省钱算账引擎…
+              </div>
+            }
+          >
+            <TripSavingsView
+              currency={currency}
+              cnyRate={cnyRate}
+              fxUpdatedLabel={fxUpdatedLabel}
+              isRefreshingFx={isRefreshingFx}
+              onRefreshFxRate={handleRefreshFxRate}
+              tripStops={tripStops}
+              tripDays={tripDays}
+              fareOverrides={fareOverrides}
+              onAddTripStop={handleAddTripStop}
+              onRemoveTripStopAt={handleRemoveTripStopAt}
+              onUpdateTripStopDay={handleUpdateTripStopDay}
+              onMoveTripStop={handleMoveTripStop}
+              onSetLegFareOverride={handleSetLegFareOverride}
+              onResetAllFareOverrides={handleResetAllFareOverrides}
+              onClearTripStops={handleClearTripStops}
+              onSetTripStops={handleSetTripStops}
+              onSetTripDays={setTripDays}
+              onShareTrip={handleShareTrip}
+              onExportMarkdown={handleExportMarkdown}
+              onPrintItinerary={handlePrintItinerary}
+              onViewPlanOnMap={openPassesOnHomeMap}
+              onViewTripPlanOnMap={openTripPlanOnHomeMap}
+              onInspectPass={setActivePass}
+              onComparePasses={compareOverlaidPasses}
+            />
+          </Suspense>
         </main>
       )}
 
@@ -1743,68 +1853,76 @@ export default function App() {
       </AnimatePresence>
 
       {/* Spring Slide-Over Detail Drawer (works seamlessly from ALL 3 tabs!) */}
-      <PassDetailDrawer
-        pass={activePass}
-        currency={currency}
-        cnyRate={cnyRate}
-        isCompared={activePass ? compareIds.includes(activePass.id) : false}
-        canAddCompare={compareIds.length < 4}
-        hasPrev={mainTab === 'passes' && activePassIndex > 0}
-        hasNext={
-          mainTab === 'passes' &&
-          activePassIndex >= 0 &&
-          activePassIndex < filteredPasses.length - 1
-        }
-        positionLabel={
-          mainTab === 'passes' && activePassIndex >= 0
-            ? `${activePassIndex + 1} / ${filteredPasses.length}`
-            : undefined
-        }
-        onPrev={() => {
-          if (activePassIndex > 0) {
-            setActivePass(filteredPasses[activePassIndex - 1]);
-          }
-        }}
-        onNext={() => {
-          if (
-            activePassIndex >= 0 &&
-            activePassIndex < filteredPasses.length - 1
-          ) {
-            setActivePass(filteredPasses[activePassIndex + 1]);
-          }
-        }}
-        onClose={() => setActivePass(null)}
-        onToggleCompare={toggleCompare}
-        onCompareLimit={() =>
-          pushToast('最多同时对比 4 款通票，请先移出一款', 'info')
-        }
-        onCopied={(name) => pushToast(`已复制「${name}」价目与线路摘要`)}
-        onDestinationClick={handleDestinationClick}
-        onExpandToMap={openPassOnHomeMap}
-      />
+      {activePass && (
+        <Suspense fallback={null}>
+          <PassDetailDrawer
+            pass={activePass}
+            currency={currency}
+            cnyRate={cnyRate}
+            isCompared={compareIds.includes(activePass.id)}
+            canAddCompare={compareIds.length < 4}
+            hasPrev={mainTab === 'passes' && activePassIndex > 0}
+            hasNext={
+              mainTab === 'passes' &&
+              activePassIndex >= 0 &&
+              activePassIndex < filteredPasses.length - 1
+            }
+            positionLabel={
+              mainTab === 'passes' && activePassIndex >= 0
+                ? `${activePassIndex + 1} / ${filteredPasses.length}`
+                : undefined
+            }
+            onPrev={() => {
+              if (activePassIndex > 0) {
+                setActivePass(filteredPasses[activePassIndex - 1]);
+              }
+            }}
+            onNext={() => {
+              if (
+                activePassIndex >= 0 &&
+                activePassIndex < filteredPasses.length - 1
+              ) {
+                setActivePass(filteredPasses[activePassIndex + 1]);
+              }
+            }}
+            onClose={() => setActivePass(null)}
+            onToggleCompare={toggleCompare}
+            onCompareLimit={() =>
+              pushToast('最多同时对比 4 款通票，请先移出一款', 'info')
+            }
+            onCopied={(name) => pushToast(`已复制「${name}」价目与线路摘要`)}
+            onDestinationClick={handleDestinationClick}
+            onExpandToMap={openPassOnHomeMap}
+          />
+        </Suspense>
+      )}
 
       {/* Spring Compare Modal */}
-      <CompareModal
-        isOpen={isCompareOpen}
-        passes={comparedPasses}
-        currency={currency}
-        cnyRate={cnyRate}
-        onClose={() => setIsCompareOpen(false)}
-        onRemove={(id) => {
-          setCompareIds((prev) => {
-            const next = prev.filter((item) => item !== id);
-            if (next.length === 0) setIsCompareOpen(false);
-            return next;
-          });
-        }}
-        onClearAll={() => {
-          setCompareIds([]);
-          setIsCompareOpen(false);
-          pushToast('已清空对比栏', 'info');
-        }}
-        onInspectPass={(p) => setActivePass(p)}
-        onCompareOnMap={openPassesOnHomeMap}
-      />
+      {isCompareOpen && (
+        <Suspense fallback={null}>
+          <CompareModal
+            isOpen={isCompareOpen}
+            passes={comparedPasses}
+            currency={currency}
+            cnyRate={cnyRate}
+            onClose={() => setIsCompareOpen(false)}
+            onRemove={(id) => {
+              setCompareIds((prev) => {
+                const next = prev.filter((item) => item !== id);
+                if (next.length === 0) setIsCompareOpen(false);
+                return next;
+              });
+            }}
+            onClearAll={() => {
+              setCompareIds([]);
+              setIsCompareOpen(false);
+              pushToast('已清空对比栏', 'info');
+            }}
+            onInspectPass={(p) => setActivePass(p)}
+            onCompareOnMap={openPassesOnHomeMap}
+          />
+        </Suspense>
+      )}
       </div>
 
       {/* Dedicated Clean Printable A4 Itinerary & Pass Activation Sheet */}

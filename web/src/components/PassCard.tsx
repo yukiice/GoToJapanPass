@@ -8,6 +8,7 @@ import {
   Ban,
   CheckCircle2,
   Map as MapIcon,
+  Gift,
 } from 'lucide-react';
 import {
   CATEGORY_LABELS,
@@ -19,6 +20,7 @@ import {
   formatJpy,
   getCompactVariantLabel,
 } from '../data';
+import { getPassPerks } from '../data/pass-perks';
 import { HighlightText } from './HighlightText';
 
 interface PassCardProps {
@@ -334,6 +336,16 @@ export function PassCard({
               </p>
             </div>
           ) : null}
+          {(() => {
+            const perk = getPassPerks(pass.id);
+            if (!perk) return null;
+            return (
+              <div className="flex items-start gap-2 rounded-lg bg-amber-50/90 px-2 py-1 text-[11px] font-semibold text-amber-900">
+                <Gift className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
+                <span className="line-clamp-1">{perk.badgeText}</span>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Clickable destination chips */}

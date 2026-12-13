@@ -28,6 +28,9 @@ import {
   Clock,
   ExternalLink,
   BookmarkCheck,
+  Gift,
+  Users,
+  RefreshCw,
 } from 'lucide-react';
 import { formatCny, formatJpy } from '../data';
 import {
@@ -47,6 +50,7 @@ import {
   type TripStop,
 } from '../data/station-trip-engine';
 import { getPassBookingGuide } from '../data/booking-channels';
+import { getCombinedPlanPerks } from '../data/pass-perks';
 
 function getActivationWindows(plan: unknown): PassActivationWindow[] {
   if (
@@ -65,6 +69,9 @@ import type { PassItem, RegionId } from '../types/pass';
 interface TripSavingsViewProps {
   currency: 'JPY' | 'CNY';
   cnyRate: number;
+  fxUpdatedLabel?: string;
+  isRefreshingFx?: boolean;
+  onRefreshFxRate: () => void;
   tripStops: TripStop[];
   tripDays: number;
   fareOverrides: Record<string, number>;
@@ -100,6 +107,9 @@ const LEG_REGION_TABS: { id: RegionId | 'all'; label: string }[] = [
 export function TripSavingsView({
   currency,
   cnyRate,
+  fxUpdatedLabel,
+  isRefreshingFx = false,
+  onRefreshFxRate,
   tripStops,
   tripDays,
   fareOverrides,
@@ -137,6 +147,10 @@ export function TripSavingsView({
   const [editingLegId, setEditingLegId] = useState<string | null>(null);
   const [fareDraft, setFareDraft] = useState<string>('');
   const [pinnedPlanIds, setPinnedPlanIds] = useState<string[]>([]);
+  const [focusedDay, setFocusedDay] = useState<number | null>(null);
+  // Strictly defaults to 1 adult + 0 children (optional family calculator)
+  const [adults, setAdults] = useState<number>(1);
+  const [children, setChildren] = useState<number>(0);
 
   // Classic 33-leg mode state
   const [activeTemplateId, setActiveTemplateId] = useState<string>(
@@ -250,11 +264,69 @@ export function TripSavingsView({
     : selectedLegs.length;
 
   const bestPlan = activeEval.bestPlan;
-  const bestSavesMoney = Boolean(bestPlan && bestPlan.savingJpy > 0);
+  const isSingleAdult = adults === 1 && children === 0;
+  const groupMultiplier = adults + children * 0.5;
+  const headcountLabel = isSingleAdult
+    ? '1 人'
+    : children > 0
+      ? `${adults} 成人 + ${children} 儿童`
+      : `${adults} 成人`;
+
+  const scaleCashJpy = (singleAdultJpy: number) =>
+    isSingleAdult ? singleAdultJpy : Math.round(singleAdultJpy * groupMultiplier);
+
+  const scalePlanForGroup = (plan: (typeof activeEval.plans)[number]) => {
+    if (isSingleAdult) {
+      return {
+        passCostJpy: plan.passCostJpy,
+        surchargeJpy: plan.surchargeJpy,
+        uncoveredCashJpy: plan.uncoveredCashJpy,
+        totalCostJpy: plan.totalCostJpy,
+        savingJpy: plan.savingJpy,
+      };
+    }
+    // Match official childJpy on each chosen pass variant (fallback: standard Japan rail 50% child fare)
+    let passAdultSum = 0;
+    let passChildSum = 0;
+    plan.passes.forEach((p, idx) => {
+      const label = plan.variantLabels[idx] ?? '';
+      const matchedVar =
+        p.variants.find((v) => label.includes(v.label)) ?? p.variants[0];
+      const aPrice = matchedVar?.adultJpy ?? 0;
+      const cPrice =
+        matchedVar?.childJpy !== undefined
+          ? matchedVar.childJpy
+          : Math.round(aPrice * 0.5);
+      passAdultSum += aPrice;
+      passChildSum += cPrice;
+    });
+    const passCostJpy =
+      passAdultSum > 0
+        ? passAdultSum * adults + passChildSum * children
+        : Math.round(plan.passCostJpy * groupMultiplier);
+    const surchargeJpy = Math.round(plan.surchargeJpy * groupMultiplier);
+    const uncoveredCashJpy = Math.round(plan.uncoveredCashJpy * groupMultiplier);
+    const totalCostJpy = passCostJpy + surchargeJpy + uncoveredCashJpy;
+    const cashGroupJpy = scaleCashJpy(activeEval.cashTotalJpy);
+    return {
+      passCostJpy,
+      surchargeJpy,
+      uncoveredCashJpy,
+      totalCostJpy,
+      savingJpy: cashGroupJpy - totalCostJpy,
+    };
+  };
+
+  const groupCashTotalJpy = scaleCashJpy(activeEval.cashTotalJpy);
+  const bestGroupTotals = bestPlan ? scalePlanForGroup(bestPlan) : null;
+  const bestSavesMoney = Boolean(bestPlan && bestGroupTotals && bestGroupTotals.savingJpy > 0);
   const savePercent =
-    bestSavesMoney && bestPlan && activeEval.cashTotalJpy > 0
-      ? Math.round((bestPlan.savingJpy / activeEval.cashTotalJpy) * 100)
+    bestSavesMoney && bestGroupTotals && groupCashTotalJpy > 0
+      ? Math.round((bestGroupTotals.savingJpy / groupCashTotalJpy) * 100)
       : 0;
+  const bestPlanPerks = bestPlan
+    ? getCombinedPlanPerks(bestPlan.passes.map((p) => p.id))
+    : { totalBonusJpy: 0, items: [] };
 
   // Keep side-by-side pinned plans valid & pre-populated with Top 2 candidate plans
   const activePlanIdsKey = activeEval.plans.map((p) => p.id).join('|');
@@ -360,6 +432,92 @@ export function TripSavingsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Optional Family Headcount (defaults strictly to 1 adult) & Live FX Refresh */}
+          <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-bold text-[#1B365D]">
+              <Users className="h-3.5 w-3.5" />
+              人数
+            </span>
+            <div className="inline-flex items-center gap-1">
+              <span className="text-[#57534E]">成人</span>
+              <button
+                type="button"
+                disabled={adults <= 1}
+                onClick={() => setAdults((n) => Math.max(1, n - 1))}
+                aria-label="减少成人"
+                className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <span className="w-4 text-center font-mono font-extrabold text-[#1C1917]">
+                {adults}
+              </span>
+              <button
+                type="button"
+                disabled={adults >= 8}
+                onClick={() => setAdults((n) => Math.min(8, n + 1))}
+                aria-label="增加成人"
+                className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+            <div className="inline-flex items-center gap-1 border-l border-[#E7E5E0] pl-2">
+              <span className="text-[#57534E]">儿童</span>
+              <button
+                type="button"
+                disabled={children <= 0}
+                onClick={() => setChildren((n) => Math.max(0, n - 1))}
+                aria-label="减少儿童"
+                className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <span className="w-4 text-center font-mono font-extrabold text-[#1C1917]">
+                {children}
+              </span>
+              <button
+                type="button"
+                disabled={children >= 6}
+                onClick={() => setChildren((n) => Math.min(6, n + 1))}
+                aria-label="增加儿童"
+                className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+            {!isSingleAdult && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdults(1);
+                  setChildren(0);
+                }}
+                className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#C9402C] ring-1 ring-inset ring-rose-200 hover:bg-rose-50"
+              >
+                重置1人
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onRefreshFxRate}
+            disabled={isRefreshingFx}
+            title="拉取当日最新 JPY→CNY 实时参考汇率"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] px-2.5 py-1 text-[11px] font-semibold text-[#57534E] transition hover:border-[#1B365D]/40 hover:bg-white hover:text-[#1B365D] disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-3 w-3 ${isRefreshingFx ? 'animate-spin text-[#1B365D]' : ''}`}
+            />
+            <span>100円≈¥{cnyRate.toFixed(2)}</span>
+            {fxUpdatedLabel && (
+              <span className="hidden text-[10px] text-emerald-700 sm:inline">
+                ({fxUpdatedLabel})
+              </span>
+            )}
+          </button>
+
           {isStationsMode && tripStops.length > 0 && (
             <>
               <button
@@ -398,11 +556,6 @@ export function TripSavingsView({
               )}
             </>
           )}
-          <span className="hidden text-[11px] text-[#78716C] xl:inline">
-            {isStationsMode
-              ? '自动滑动优化启用窗口 · 支持单段票价微调'
-              : '按 33 条高人气干线官方参考价快速比价'}
-          </span>
         </div>
       </div>
 
@@ -619,6 +772,7 @@ export function TripSavingsView({
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {stationEval.dailyPace.map((dp) => {
+                        const isDayFocused = focusedDay === dp.day;
                         const toneClass =
                           dp.paceLevel === 'overload'
                             ? 'border-[#C9402C]/40 bg-rose-50 text-[#C9402C]'
@@ -628,9 +782,20 @@ export function TripSavingsView({
                                 ? 'border-[#1B365D]/20 bg-white text-[#1B365D]'
                                 : 'border-emerald-200 bg-emerald-50/70 text-emerald-800';
                         return (
-                          <div
+                          <button
                             key={dp.day}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${toneClass}`}
+                            type="button"
+                            onClick={() =>
+                              setFocusedDay((prev) =>
+                                prev === dp.day ? null : dp.day
+                              )
+                            }
+                            title={`点击高亮查看第 ${dp.day} 天行程段`}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${toneClass} ${
+                              isDayFocused
+                                ? 'ring-2 ring-[#1B365D] ring-offset-1'
+                                : 'hover:opacity-90'
+                            }`}
                           >
                             <span className="font-mono font-extrabold">
                               D{dp.day}
@@ -639,9 +804,18 @@ export function TripSavingsView({
                             <span className="rounded bg-white/80 px-1.5 py-0.2 text-[10px] font-bold">
                               {dp.paceLabel}
                             </span>
-                          </div>
+                          </button>
                         );
                       })}
+                      {focusedDay !== null && (
+                        <button
+                          type="button"
+                          onClick={() => setFocusedDay(null)}
+                          className="rounded-lg bg-[#1B365D] px-2 py-1 text-[10.5px] font-bold text-white"
+                        >
+                          显示全部天数
+                        </button>
+                      )}
                     </div>
                     {stationEval.dailyPace.some((dp) => Boolean(dp.advice)) && (
                       <div className="mt-2 space-y-1 border-t border-dashed border-[#E7E5E0] pt-2">
@@ -680,9 +854,25 @@ export function TripSavingsView({
                           ? stationEval.bestPlan.legBreakdown[idx]
                           : undefined;
 
+                      const isDimmedByDay =
+                        focusedDay !== null &&
+                        stop.day !== focusedDay &&
+                        (!leg || leg.day !== focusedDay);
+
                       return (
-                        <div key={`${stop.stationId}-${idx}`}>
-                          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E7E5E0] bg-[#FAF9F6] px-3 py-2">
+                        <div
+                          key={`${stop.stationId}-${idx}`}
+                          className={`transition-opacity ${
+                            isDimmedByDay ? 'opacity-35' : 'opacity-100'
+                          }`}
+                        >
+                          <div
+                            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                              focusedDay !== null && stop.day === focusedDay
+                                ? 'border-[#1B365D] bg-[#1B365D]/[0.05]'
+                                : 'border-[#E7E5E0] bg-[#FAF9F6]'
+                            }`}
+                          >
                             <div className="flex min-w-0 flex-1 items-center gap-2">
                               <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#C9402C] font-mono text-xs font-extrabold text-white">
                                 {idx + 1}
@@ -1187,7 +1377,9 @@ export function TripSavingsView({
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/80">
                   <Calculator className="h-4 w-4" />
-                  单人最优省钱结论（{activeDays} 日行程）
+                  {isSingleAdult
+                    ? `单人最优省钱结论（${activeDays} 日行程）`
+                    : `同行最优省钱结论（${headcountLabel} · ${activeDays} 日）`}
                 </span>
                 {bestSavesMoney && (
                   <span className="rounded-full bg-emerald-400 px-2.5 py-0.5 text-[11px] font-extrabold text-[#1C1917]">
@@ -1202,7 +1394,7 @@ export function TripSavingsView({
                     ? '请在左侧依次添加至少 2 个景点/车站（或点选经典串联模板），实时比价全站 77 款通票。'
                     : '请在左侧添加行程路线，自动为你比价全部 77 款通票。'}
                 </div>
-              ) : bestSavesMoney && bestPlan ? (
+              ) : bestSavesMoney && bestPlan && bestGroupTotals ? (
                 <div className="mt-3">
                   <div className="text-xs text-white/75">推荐方案</div>
                   <div className="mt-1 text-lg font-extrabold leading-snug">
@@ -1226,24 +1418,39 @@ export function TripSavingsView({
                   <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-white/10 px-3.5 py-2.5">
                     <div>
                       <div className="text-[11px] text-white/70">
-                        使用方案总支出（含补票/未覆盖段）
+                        {isSingleAdult
+                          ? '使用方案总支出（含补票/未覆盖段）'
+                          : `${headcountLabel}方案总支出（儿童按半价/官方儿童价）`}
                       </div>
                       <div className="text-2xl font-extrabold">
-                        {fmt(bestPlan.totalCostJpy)}
+                        {fmt(bestGroupTotals.totalCostJpy)}
                       </div>
                       <div className="text-[11px] text-white/70">
-                        {fmtSub(bestPlan.totalCostJpy)}
+                        {fmtSub(bestGroupTotals.totalCostJpy)}
                       </div>
                     </div>
                     <div className="text-right">
                       <div className="text-[11px] text-emerald-300">
-                        对比全单买 {fmt(activeEval.cashTotalJpy)}
+                        对比全单买 {fmt(groupCashTotalJpy)}
                       </div>
                       <div className="text-xl font-extrabold text-emerald-300">
-                        省 {fmt(bestPlan.savingJpy)}
+                        省 {fmt(bestGroupTotals.savingJpy)}
                       </div>
                     </div>
                   </div>
+                  {bestPlanPerks.items.length > 0 && (
+                    <div className="mt-2 flex items-start gap-1.5 rounded-xl bg-amber-400/18 px-3 py-2 text-[11px] text-amber-100 ring-1 ring-inset ring-amber-300/30">
+                      <Gift className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      <div className="leading-snug">
+                        <strong className="font-bold text-amber-200">
+                          附带非车票景点/体验福利：
+                        </strong>
+                        {bestPlanPerks.items.map((x) => x.badgeText).join('；')}
+                        （未计入上方纯交通差额，实玩再多省约{' '}
+                        {fmt(scaleCashJpy(bestPlanPerks.totalBonusJpy))}）
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-3.5 flex flex-wrap gap-2">
                     <motion.button
@@ -1298,43 +1505,41 @@ export function TripSavingsView({
               )}
             </div>
 
-            {/* Honest National JR Pass Anti-Ripoff Benchmark */}
-            {activeEval.nationalJrBenchmark && activeLegCount > 0 && (
-              <div className="border-t border-[#F1EFEA] bg-[#FAF9F6] px-5 py-3">
-                <div className="flex items-start gap-2 text-xs">
-                  {activeEval.nationalJrBenchmark.savingJpy > 0 ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                  ) : (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#C9402C]" />
-                  )}
-                  <div className="leading-relaxed text-[#44403C]">
-                    <strong className="font-bold text-[#1C1917]">
-                      全国版 JR Pass 实测标尺：
-                    </strong>
-                    {activeEval.nationalJrBenchmark.savingJpy > 0 ? (
-                      <span className="text-emerald-700">
-                        买全国 JR Pass 可回本并省{' '}
-                        <strong>
-                          {fmt(activeEval.nationalJrBenchmark.savingJpy)}
-                        </strong>
-                        （仍建议对照下方区域通票看是否更省）。
-                      </span>
+            {/* Honest National JR Pass Anti-Ripoff Benchmark (scaled to active headcount) */}
+            {activeEval.nationalJrBenchmark && activeLegCount > 0 && (() => {
+              const natScaled = scalePlanForGroup(activeEval.nationalJrBenchmark);
+              return (
+                <div className="border-t border-[#F1EFEA] bg-[#FAF9F6] px-5 py-3">
+                  <div className="flex items-start gap-2 text-xs">
+                    {natScaled.savingJpy > 0 ? (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                     ) : (
-                      <span className="text-[#C9402C]">
-                        本行程买全国版 JR Pass（起步 ¥50,000）将
-                        <strong>
-                          倒亏{' '}
-                          {fmt(
-                            Math.abs(activeEval.nationalJrBenchmark.savingJpy)
-                          )}
-                        </strong>
-                        ，切勿盲买！
-                      </span>
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#C9402C]" />
                     )}
+                    <div className="leading-relaxed text-[#44403C]">
+                      <strong className="font-bold text-[#1C1917]">
+                        全国版 JR Pass 实测标尺（{headcountLabel}）：
+                      </strong>
+                      {natScaled.savingJpy > 0 ? (
+                        <span className="text-emerald-700">
+                          买全国 JR Pass 可回本并省{' '}
+                          <strong>{fmt(natScaled.savingJpy)}</strong>
+                          （仍建议对照下方区域通票看是否更省）。
+                        </span>
+                      ) : (
+                        <span className="text-[#C9402C]">
+                          本行程买全国版 JR Pass（起步 ¥50,000/成人）将
+                          <strong>
+                            倒亏 {fmt(Math.abs(natScaled.savingJpy))}
+                          </strong>
+                          ，切勿盲买！
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </section>
 
           {/* 2026 Official Booking & Seat Reservation Direct Guide for Recommended Plan */}
@@ -1419,7 +1624,11 @@ export function TripSavingsView({
               </h3>
               <div className="mt-3 space-y-2.5">
                 {activeEval.plans.map((plan, idx) => {
-                  const isSaving = plan.savingJpy > 0;
+                  const gp = scalePlanForGroup(plan);
+                  const isSaving = gp.savingJpy > 0;
+                  const planPerks = getCombinedPlanPerks(
+                    plan.passes.map((p) => p.id)
+                  );
                   return (
                     <div
                       key={plan.id}
@@ -1457,6 +1666,12 @@ export function TripSavingsView({
                               ))}
                             </div>
                           )}
+                          {planPerks.items.length > 0 && (
+                            <div className="mt-1.5 inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                              <Gift className="h-3 w-3 shrink-0 text-[#C9402C]" />
+                              {planPerks.items[0].badgeText}
+                            </div>
+                          )}
                         </div>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
@@ -1466,23 +1681,23 @@ export function TripSavingsView({
                           }`}
                         >
                           {isSaving
-                            ? `省 ${fmt(plan.savingJpy)}`
-                            : `贵 ${fmt(Math.abs(plan.savingJpy))}`}
+                            ? `省 ${fmt(gp.savingJpy)}`
+                            : `贵 ${fmt(Math.abs(gp.savingJpy))}`}
                         </span>
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#E7E5E0] pt-2 text-[11px] text-[#57534E]">
                         <span>
-                          通票 {fmt(plan.passCostJpy)}
-                          {plan.surchargeJpy > 0
-                            ? ` + 补票 ${fmt(plan.surchargeJpy)}`
+                          通票 {fmt(gp.passCostJpy)}
+                          {gp.surchargeJpy > 0
+                            ? ` + 补票 ${fmt(gp.surchargeJpy)}`
                             : ''}
-                          {plan.uncoveredCashJpy > 0
-                            ? ` + 未覆盖 ${fmt(plan.uncoveredCashJpy)}`
+                          {gp.uncoveredCashJpy > 0
+                            ? ` + 未覆盖 ${fmt(gp.uncoveredCashJpy)}`
                             : ''}{' '}
                           ={' '}
                           <strong className="text-[#1C1917]">
-                            {fmt(plan.totalCostJpy)}
+                            {fmt(gp.totalCostJpy)}
                           </strong>
                         </span>
 
@@ -1631,19 +1846,20 @@ export function TripSavingsView({
               <tbody className="divide-y divide-[#F1EFEA]">
                 <tr>
                   <td className="px-3 py-2.5 font-semibold text-[#57534E]">
-                    1 人总支出
+                    {headcountLabel}总支出
                   </td>
                   <td className="px-3 py-2.5 font-mono text-sm font-extrabold text-[#1C1917]">
-                    {fmt(activeEval.cashTotalJpy)}
+                    {fmt(groupCashTotalJpy)}
                     <div className="text-[10px] font-normal text-[#78716C]">
-                      {fmtSub(activeEval.cashTotalJpy)}
+                      {fmtSub(groupCashTotalJpy)}
                     </div>
                   </td>
                   {comparedPlans.map((plan) => {
+                    const gp = scalePlanForGroup(plan);
                     const isBest =
                       bestPlan &&
                       plan.id === bestPlan.id &&
-                      plan.savingJpy > 0;
+                      gp.savingJpy > 0;
                     return (
                       <td
                         key={plan.id}
@@ -1653,9 +1869,9 @@ export function TripSavingsView({
                             : 'text-[#1C1917]'
                         }`}
                       >
-                        {fmt(plan.totalCostJpy)}
+                        {fmt(gp.totalCostJpy)}
                         <div className="text-[10px] font-normal text-[#78716C]">
-                          {fmtSub(plan.totalCostJpy)}
+                          {fmtSub(gp.totalCostJpy)}
                         </div>
                       </td>
                     );
@@ -1668,13 +1884,12 @@ export function TripSavingsView({
                   </td>
                   <td className="px-3 py-2.5 text-[#78716C]">基准（¥0）</td>
                   {comparedPlans.map((plan) => {
-                    const isSaving = plan.savingJpy > 0;
+                    const gp = scalePlanForGroup(plan);
+                    const isSaving = gp.savingJpy > 0;
                     const pct =
-                      activeEval.cashTotalJpy > 0
+                      groupCashTotalJpy > 0
                         ? Math.round(
-                            (Math.abs(plan.savingJpy) /
-                              activeEval.cashTotalJpy) *
-                              100
+                            (Math.abs(gp.savingJpy) / groupCashTotalJpy) * 100
                           )
                         : 0;
                     return (
@@ -1687,8 +1902,8 @@ export function TripSavingsView({
                           }`}
                         >
                           {isSaving
-                            ? `立省 ${fmt(plan.savingJpy)}（-${pct}%）`
-                            : `倒贵 ${fmt(Math.abs(plan.savingJpy))}`}
+                            ? `立省 ${fmt(gp.savingJpy)}（-${pct}%）`
+                            : `倒贵 ${fmt(Math.abs(gp.savingJpy))}`}
                         </span>
                       </td>
                     );
@@ -1737,22 +1952,25 @@ export function TripSavingsView({
                   <td className="px-3 py-2.5 text-[#57534E]">
                     全部 {activeLegCount} 段按实单买
                   </td>
-                  {comparedPlans.map((plan) => (
-                    <td
-                      key={plan.id}
-                      className="px-3 py-2.5 text-[11px] leading-relaxed text-[#57534E]"
-                    >
-                      <div>通票面值：{fmt(plan.passCostJpy)}</div>
-                      {plan.surchargeJpy > 0 && (
-                        <div className="text-amber-800">
-                          特急补票：{fmt(plan.surchargeJpy)}
-                        </div>
-                      )}
-                      {plan.uncoveredCashJpy > 0 && (
-                        <div>未覆盖段：{fmt(plan.uncoveredCashJpy)}</div>
-                      )}
-                    </td>
-                  ))}
+                  {comparedPlans.map((plan) => {
+                    const gp = scalePlanForGroup(plan);
+                    return (
+                      <td
+                        key={plan.id}
+                        className="px-3 py-2.5 text-[11px] leading-relaxed text-[#57534E]"
+                      >
+                        <div>通票面值：{fmt(gp.passCostJpy)}</div>
+                        {gp.surchargeJpy > 0 && (
+                          <div className="text-amber-800">
+                            特急补票：{fmt(gp.surchargeJpy)}
+                          </div>
+                        )}
+                        {gp.uncoveredCashJpy > 0 && (
+                          <div>未覆盖段：{fmt(gp.uncoveredCashJpy)}</div>
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
 
                 <tr>

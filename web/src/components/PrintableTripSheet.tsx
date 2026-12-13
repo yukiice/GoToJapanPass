@@ -1,5 +1,6 @@
 import { formatCny, formatJpy } from '../data';
 import { getPassBookingGuide } from '../data/booking-channels';
+import { getCombinedPlanPerks } from '../data/pass-perks';
 import { STATION_BY_ID } from '../data/map-topology';
 import {
   formatDurationZh,
@@ -142,6 +143,16 @@ export function PrintableTripSheet({
                 );
               })}
             </div>
+            {(() => {
+              const planPerks = getCombinedPlanPerks(best.passes.map((p) => p.id));
+              if (planPerks.items.length === 0) return null;
+              return (
+                <div className="mt-2 border-t border-dashed border-[#D6D3CD] pt-2 text-[10.5px] text-amber-900">
+                  <strong>附带景点/体验福利：</strong>
+                  {planPerks.items.map((pk) => pk.badgeText).join('；')}
+                </div>
+              );
+            })()}
           </div>
         )}
 

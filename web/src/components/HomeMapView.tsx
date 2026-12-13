@@ -24,6 +24,7 @@ import {
   Printer,
   Clock,
   AlertTriangle,
+  Gift,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -39,6 +40,7 @@ import {
   type SpotCategory,
 } from '../data/map-topology';
 import { getPassesCoveringStation } from '../data/pass-map-coverage';
+import { getPassPerks } from '../data/pass-perks';
 import {
   MAP_STOP_PRESETS,
   buildLegsFromStopSequence,
@@ -1538,7 +1540,7 @@ export function HomeMapView({
                               {pass.validitySummary.replace(/（.*?）/g, '')}
                             </span>
                           </div>
-                          <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
                             <span
                               className={`rounded px-1.5 py-0.5 font-semibold ${
                                 access === 'included'
@@ -1556,6 +1558,16 @@ export function HomeMapView({
                               {EXPRESS_POLICY_LABELS[pass.expressPolicy]}
                             </span>
                           </div>
+                          {(() => {
+                            const perk = getPassPerks(pass.id);
+                            if (!perk) return null;
+                            return (
+                              <div className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                                <Gift className="h-3 w-3 shrink-0 text-[#C9402C]" />
+                                <span className="truncate">{perk.badgeText}</span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 

@@ -1,5 +1,6 @@
 import { formatCny, formatJpy } from '../data';
 import { getPassBookingGuide } from '../data/booking-channels';
+import { getCombinedPlanPerks } from '../data/pass-perks';
 import { STATION_BY_ID } from '../data/map-topology';
 import {
   formatDurationZh,
@@ -89,6 +90,15 @@ export function buildItineraryMarkdown({
       }
       lines.push(`  - 乘车提示：${surchargeTip}`);
     });
+    const planPerks = getCombinedPlanPerks(best.passes.map((p) => p.id));
+    if (planPerks.items.length > 0) {
+      lines.push('');
+      lines.push('### 附带景点免票与折扣福利（未计入上方纯交通差额）');
+      lines.push('');
+      for (const pk of planPerks.items) {
+        lines.push(`- **${pk.badgeText}**：${pk.headline}`);
+      }
+    }
   } else {
     lines.push(
       `- **推荐结论**：**直接刷 IC 卡（Suica / ICOCA / PASMO）或单买车票最省钱**，购买大额周游券反而更贵。`

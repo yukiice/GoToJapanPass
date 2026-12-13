@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#C9402C"/>
+  <rect x="34" y="34" width="444" height="444" rx="86" fill="none" stroke="#FAF9F6" stroke-opacity="0.28" stroke-width="10"/>
+  <text x="256" y="342" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif" font-size="272" font-weight="800" fill="#FAF9F6">通</text>
+</svg>
