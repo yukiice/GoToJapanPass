@@ -20,6 +20,8 @@ import {
   CalendarDays,
   ChevronUp,
   ChevronDown,
+  FileText,
+  Printer,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -46,7 +48,7 @@ import {
   type PassItem,
   type RegionId,
 } from '../types/pass';
-import { JapanPassMap } from './JapanPassMap';
+import { JapanPassMap, type MapSpotFilter } from './JapanPassMap';
 import { HighlightText } from './HighlightText';
 
 export type MapPanelContext =
@@ -66,6 +68,7 @@ interface HomeMapViewProps {
   /** 用户在地图上串联的按天行程停靠站点顺序（与 Tab 3 双向同步） */
   tripStops: TripStop[];
   tripDays: number;
+  fareOverrides: Record<string, number>;
   onAddTripStop: (stationId: string) => void;
   onRemoveTripStopAt: (index: number) => void;
   onUpdateTripStopDay: (index: number, day: number) => void;
@@ -74,6 +77,8 @@ interface HomeMapViewProps {
   onSetTripStops: (stops: TripStop[], days?: number) => void;
   onSetTripDays: (days: number) => void;
   onShareTrip: (explicitPassIds?: string[]) => void;
+  onExportMarkdown: () => void;
+  onPrintItinerary: () => void;
   onSetPanelContext: (ctx: MapPanelContext) => void;
   onSetMapPassIds: (ids: string[]) => void;
   onToggleMapPass: (passId: string) => void;
@@ -124,6 +129,66 @@ const REGION_JUMP_CHIPS: { label: string; region: RegionId | 'all' }[] = [
   { label: '冲绳', region: 'okinawa' },
 ];
 
+const SPOT_FILTER_CHIPS: {
+  id: MapSpotFilter;
+  label: string;
+  dotColor: string;
+  activeClass: string;
+}[] = [
+  {
+    id: 'all',
+    label: '全部',
+    dotColor: '#1B365D',
+    activeClass: 'bg-[#1C1917] text-white border-[#1C1917]',
+  },
+  {
+    id: 'onsen',
+    label: '温泉',
+    dotColor: '#D97706',
+    activeClass: 'bg-amber-600 text-white border-amber-600',
+  },
+  {
+    id: 'shrine',
+    label: '寺社',
+    dotColor: '#C9402C',
+    activeClass: 'bg-[#C9402C] text-white border-[#C9402C]',
+  },
+  {
+    id: 'theme_park',
+    label: '乐园',
+    dotColor: '#DB2777',
+    activeClass: 'bg-pink-600 text-white border-pink-600',
+  },
+  {
+    id: 'ski',
+    label: '滑雪',
+    dotColor: '#0284C7',
+    activeClass: 'bg-sky-600 text-white border-sky-600',
+  },
+  {
+    id: 'scenic',
+    label: '景区',
+    dotColor: '#0D9488',
+    activeClass: 'bg-teal-600 text-white border-teal-600',
+  },
+  {
+    id: 'airport',
+    label: '机场',
+    dotColor: '#C9402C',
+    activeClass: 'bg-rose-700 text-white border-rose-700',
+  },
+];
+
+const SPOT_FILTER_COUNTS: Record<MapSpotFilter, number> = {
+  all: MAP_STATIONS.length,
+  onsen: MAP_STATIONS.filter((s) => s.spotType === 'onsen').length,
+  shrine: MAP_STATIONS.filter((s) => s.spotType === 'shrine').length,
+  theme_park: MAP_STATIONS.filter((s) => s.spotType === 'theme_park').length,
+  ski: MAP_STATIONS.filter((s) => s.spotType === 'ski').length,
+  scenic: MAP_STATIONS.filter((s) => s.spotType === 'scenic').length,
+  airport: MAP_STATIONS.filter((s) => Boolean(s.isAirport)).length,
+};
+
 export function HomeMapView({
   currency,
   cnyRate,
@@ -131,6 +196,7 @@ export function HomeMapView({
   panelContext,
   tripStops,
   tripDays,
+  fareOverrides,
   onAddTripStop,
   onRemoveTripStopAt,
   onUpdateTripStopDay,
@@ -139,6 +205,8 @@ export function HomeMapView({
   onSetTripStops,
   onSetTripDays,
   onShareTrip,
+  onExportMarkdown,
+  onPrintItinerary,
   onSetPanelContext,
   onSetMapPassIds,
   onToggleMapPass,
@@ -151,6 +219,7 @@ export function HomeMapView({
   const [isFocused, setIsFocused] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
   const [activeRegion, setActiveRegion] = useState<RegionId | 'all'>('all');
+  const [spotFilter, setSpotFilter] = useState<MapSpotFilter>('all');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -393,8 +462,8 @@ export function HomeMapView({
     [tripStops]
   );
   const tripLegs = useMemo(
-    () => buildLegsFromStopSequence(tripStops),
-    [tripStops]
+    () => buildLegsFromStopSequence(tripStops, fareOverrides),
+    [tripStops, fareOverrides]
   );
   const tripEval = useMemo(
     () => evaluateCustomStationTrip(tripLegs, tripDays),
@@ -481,6 +550,7 @@ export function HomeMapView({
       <JapanPassMap
         selectedPassIds={mapPassIds}
         activeRegion={activeRegion}
+        spotFilter={spotFilter}
         selectedStationId={selectedStationId}
         focusStationId={selectedStationId}
         tripStopIds={tripStopIds}
@@ -766,6 +836,47 @@ export function HomeMapView({
               );
             })}
           </div>
+
+          {/* Scenic Category Spotlight Filter Layer Strip */}
+          <div className="no-scrollbar mt-1.5 flex items-center justify-start gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:justify-center sm:overflow-visible">
+            {SPOT_FILTER_CHIPS.map((chip) => {
+              const active = spotFilter === chip.id;
+              const count = SPOT_FILTER_COUNTS[chip.id];
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() =>
+                    setSpotFilter((prev) =>
+                      prev === chip.id && chip.id !== 'all' ? 'all' : chip.id
+                    )
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-xs backdrop-blur-md transition ${
+                    active
+                      ? chip.activeClass
+                      : 'border-[#E7E5E0]/90 bg-white/90 text-[#57534E] hover:border-[#1C1917]/30 hover:bg-white hover:text-[#1C1917]'
+                  }`}
+                >
+                  {chip.id !== 'all' && (
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{
+                        backgroundColor: active ? '#FFFFFF' : chip.dotColor,
+                      }}
+                    />
+                  )}
+                  <span>{chip.label}</span>
+                  <span
+                    className={`font-mono text-[10px] ${
+                      active ? 'text-white/85' : 'text-[#A8A29E]'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -893,11 +1004,32 @@ export function HomeMapView({
                         )
                       }
                       title="复制当前行程与推荐通票分享链接"
-                      className="inline-flex items-center gap-1 rounded-full bg-[#1B365D]/10 px-2.5 py-1 text-[11px] font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#1B365D]/10 px-2 py-1 text-[11px] font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
                     >
                       <Share2 className="h-3 w-3" />
                       分享
                     </button>
+                    {tripLegs.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={onExportMarkdown}
+                          title="复制 Markdown 行程省钱攻略"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E0] bg-white px-2 py-1 text-[11px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                        >
+                          <FileText className="h-3 w-3" />
+                          MD
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onPrintItinerary}
+                          title="打印或另存为 PDF 交通攻略单"
+                          className="inline-flex items-center justify-center rounded-full border border-[#E7E5E0] bg-white p-1 text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => {

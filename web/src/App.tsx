@@ -47,13 +47,19 @@ import { HighlightText } from './components/HighlightText';
 import { Toast, type ToastMessage } from './components/Toast';
 import { HomeMapView, type MapPanelContext } from './components/HomeMapView';
 import { STATION_BY_ID } from './data/map-topology';
-import type { TripStop } from './data/station-trip-engine';
+import {
+  buildLegsFromStopSequence,
+  evaluateCustomStationTrip,
+  type TripStop,
+} from './data/station-trip-engine';
 import {
   buildShareTripUrl,
   loadPersistedTripState,
   parseShareStateFromUrl,
   savePersistedTripState,
 } from './utils/trip-storage';
+import { buildItineraryMarkdown } from './utils/trip-export';
+import { PrintableTripSheet } from './components/PrintableTripSheet';
 import { TripSavingsView } from './components/TripSavingsView';
 
 type MainTab = 'map' | 'passes' | 'planner';
@@ -96,6 +102,7 @@ export default function App() {
         stops: fromUrl.stops,
         tripDays: fromUrl.tripDays,
         passIds: fromUrl.passIds,
+        fareOverrides: fromUrl.fareOverrides,
         fromShareUrl: true,
         currency: undefined as CurrencyMode | undefined,
         cnyRate: undefined as number | undefined,
@@ -106,6 +113,7 @@ export default function App() {
       stops: stored?.stops ?? [],
       tripDays: stored?.tripDays ?? 5,
       passIds: [] as string[],
+      fareOverrides: stored?.fareOverrides ?? {},
       fromShareUrl: false,
       currency: stored?.currency,
       cnyRate: stored?.cnyRate,
@@ -129,6 +137,9 @@ export default function App() {
   // Shared 572-station multi-day itinerary state (auto-persisted & synced with Tab 3)
   const [tripStops, setTripStops] = useState<TripStop[]>(initialHydration.stops);
   const [tripDays, setTripDays] = useState<number>(initialHydration.tripDays);
+  const [fareOverrides, setFareOverrides] = useState<Record<string, number>>(
+    initialHydration.fareOverrides
+  );
 
   // Tab B (All Passes) two-stage search & filters
   const [inputValue, setInputValue] = useState('');
@@ -175,15 +186,16 @@ export default function App() {
     []
   );
 
-  // Auto-persist itinerary & currency preferences to localStorage
+  // Auto-persist itinerary, per-leg fare overrides & currency preferences to localStorage
   useEffect(() => {
     savePersistedTripState({
       stops: tripStops,
       tripDays,
+      fareOverrides,
       currency,
       cnyRate,
     });
-  }, [tripStops, tripDays, currency, cnyRate]);
+  }, [tripStops, tripDays, fareOverrides, currency, cnyRate]);
 
   const handleAddTripStop = useCallback(
     (stationId: string) => {
@@ -230,13 +242,39 @@ export default function App() {
 
   const handleClearTripStops = useCallback(() => {
     setTripStops([]);
+    setFareOverrides({});
     pushToast('已清空地图行程连线', 'info');
   }, [pushToast]);
 
   const handleSetTripStops = useCallback((stops: TripStop[], days?: number) => {
     setTripStops(stops);
+    setFareOverrides({});
     if (days !== undefined) setTripDays(days);
   }, []);
+
+  const handleSetLegFareOverride = useCallback(
+    (legId: string, jpy: number | null) => {
+      setFareOverrides((prev) => {
+        const next = { ...prev };
+        if (jpy === null) {
+          delete next[legId];
+        } else {
+          next[legId] = Math.max(0, Math.round(jpy));
+        }
+        return next;
+      });
+      pushToast(
+        jpy === null ? '已恢复该段官方参考估价' : `已将该段票价微调为 ${formatJpy(jpy)}，全部通票已实时重算`,
+        'success'
+      );
+    },
+    [pushToast]
+  );
+
+  const handleResetAllFareOverrides = useCallback(() => {
+    setFareOverrides({});
+    pushToast('已恢复全部路段默认参考票价', 'info');
+  }, [pushToast]);
 
   const handleShareTrip = useCallback(
     async (explicitPassIds?: string[]) => {
@@ -244,6 +282,7 @@ export default function App() {
         stops: tripStops,
         tripDays,
         passIds: explicitPassIds ?? mapPassIds,
+        fareOverrides,
       });
       try {
         window.history.replaceState(null, '', url);
@@ -257,8 +296,69 @@ export default function App() {
         pushToast('已将行程写入当前浏览器地址栏，直接复制网址即可分享！', 'info');
       }
     },
-    [tripStops, tripDays, mapPassIds, pushToast]
+    [tripStops, tripDays, mapPassIds, fareOverrides, pushToast]
   );
+
+  // Shared live evaluation for Markdown export & printable A4 sheet (from any tab)
+  const sharedTripEval = useMemo(() => {
+    const legs = buildLegsFromStopSequence(tripStops, fareOverrides);
+    return evaluateCustomStationTrip(legs, tripDays);
+  }, [tripStops, fareOverrides, tripDays]);
+
+  const handleExportMarkdown = useCallback(async () => {
+    if (sharedTripEval.legs.length === 0) {
+      pushToast('请先添加至少 2 个站点再导出攻略', 'info');
+      return;
+    }
+    const shareUrl = buildShareTripUrl({
+      stops: tripStops,
+      tripDays,
+      passIds:
+        sharedTripEval.bestPlan && sharedTripEval.bestPlan.savingJpy > 0
+          ? sharedTripEval.bestPlan.passes.map((p) => p.id)
+          : mapPassIds,
+      fareOverrides,
+    });
+    const md = buildItineraryMarkdown({
+      stops: tripStops,
+      tripDays,
+      evaluation: sharedTripEval,
+      currency,
+      cnyRate,
+      shareUrl,
+    });
+    try {
+      await navigator.clipboard.writeText(md);
+      pushToast('已复制完整 Markdown 行程省钱攻略，可直接粘贴到笔记或微信！', 'success');
+    } catch {
+      // Fallback download .md file if clipboard is unavailable
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `GoToJapanPass-${tripDays}日交通攻略.md`;
+      a.click();
+      URL.revokeObjectURL(blobUrl);
+      pushToast('已下载 Markdown 行程省钱攻略文件！', 'success');
+    }
+  }, [
+    sharedTripEval,
+    tripStops,
+    tripDays,
+    mapPassIds,
+    fareOverrides,
+    currency,
+    cnyRate,
+    pushToast,
+  ]);
+
+  const handlePrintItinerary = useCallback(() => {
+    if (sharedTripEval.legs.length === 0) {
+      pushToast('请先添加至少 2 个站点再打印攻略单', 'info');
+      return;
+    }
+    window.print();
+  }, [sharedTripEval.legs.length, pushToast]);
 
   const openTripPlanOnHomeMap = useCallback(
     (passIds: string[]) => {
@@ -610,11 +710,12 @@ export default function App() {
   };
 
   return (
-    <div
-      className={`min-h-screen bg-[#FAF9F6] text-[#1C1917] ${
-        mainTab === 'map' ? '' : 'pb-28'
-      }`}
-    >
+    <>
+      <div
+        className={`no-print min-h-screen bg-[#FAF9F6] text-[#1C1917] ${
+          mainTab === 'map' ? '' : 'pb-28'
+        }`}
+      >
       {/* Lightweight Feedback Toast */}
       <Toast toast={toast} />
 
@@ -777,6 +878,7 @@ export default function App() {
           panelContext={mapPanelContext}
           tripStops={tripStops}
           tripDays={tripDays}
+          fareOverrides={fareOverrides}
           onAddTripStop={handleAddTripStop}
           onRemoveTripStopAt={handleRemoveTripStopAt}
           onUpdateTripStopDay={handleUpdateTripStopDay}
@@ -785,6 +887,8 @@ export default function App() {
           onSetTripStops={handleSetTripStops}
           onSetTripDays={setTripDays}
           onShareTrip={handleShareTrip}
+          onExportMarkdown={handleExportMarkdown}
+          onPrintItinerary={handlePrintItinerary}
           onSetPanelContext={setMapPanelContext}
           onSetMapPassIds={setMapPassIds}
           onToggleMapPass={toggleMapPass}
@@ -1513,14 +1617,19 @@ export default function App() {
             cnyRate={cnyRate}
             tripStops={tripStops}
             tripDays={tripDays}
+            fareOverrides={fareOverrides}
             onAddTripStop={handleAddTripStop}
             onRemoveTripStopAt={handleRemoveTripStopAt}
             onUpdateTripStopDay={handleUpdateTripStopDay}
             onMoveTripStop={handleMoveTripStop}
+            onSetLegFareOverride={handleSetLegFareOverride}
+            onResetAllFareOverrides={handleResetAllFareOverrides}
             onClearTripStops={handleClearTripStops}
             onSetTripStops={handleSetTripStops}
             onSetTripDays={setTripDays}
             onShareTrip={handleShareTrip}
+            onExportMarkdown={handleExportMarkdown}
+            onPrintItinerary={handlePrintItinerary}
             onViewPlanOnMap={openPassesOnHomeMap}
             onViewTripPlanOnMap={openTripPlanOnHomeMap}
             onInspectPass={setActivePass}
@@ -1696,6 +1805,16 @@ export default function App() {
         onInspectPass={(p) => setActivePass(p)}
         onCompareOnMap={openPassesOnHomeMap}
       />
-    </div>
+      </div>
+
+      {/* Dedicated Clean Printable A4 Itinerary & Pass Activation Sheet */}
+      <PrintableTripSheet
+        stops={tripStops}
+        tripDays={tripDays}
+        evaluation={sharedTripEval}
+        currency={currency}
+        cnyRate={cnyRate}
+      />
+    </>
   );
 }

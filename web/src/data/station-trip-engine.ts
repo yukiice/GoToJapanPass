@@ -23,6 +23,8 @@ export interface CustomStationLeg {
   distanceKm: number;
   modeLabel: string;
   oneWayJpy: number;
+  estimatedOneWayJpy: number;
+  isCustomFare?: boolean;
   count: number; // 1 = 单程, 2 = 往返
   pathCoords: [number, number][];
 }
@@ -388,6 +390,8 @@ export function buildCustomStationLeg(
     distanceKm: route.totalKm,
     modeLabel,
     oneWayJpy,
+    estimatedOneWayJpy: oneWayJpy,
+    isCustomFare: false,
     count,
     pathCoords,
   };
@@ -821,9 +825,10 @@ export function evaluateCustomStationTrip(
   };
 }
 
-/** Build ordered consecutive legs from either string[] or TripStop[] */
+/** Build ordered consecutive legs from either string[] or TripStop[], with optional per-leg JPY fare overrides */
 export function buildLegsFromStopSequence(
-  stops: Array<string | TripStop>
+  stops: Array<string | TripStop>,
+  fareOverrides?: Record<string, number>
 ): CustomStationLeg[] {
   const normalized: TripStop[] = stops.map((s) =>
     typeof s === 'string' ? { stationId: s, day: 1 } : s
@@ -840,7 +845,19 @@ export function buildLegsFromStopSequence(
       legDay
     );
     if (leg) {
-      legs.push({ ...leg, id: `seq-${i}-${leg.fromId}-${leg.toId}` });
+      const legId = `seq-${i}-${leg.fromId}-${leg.toId}`;
+      const overrideVal = fareOverrides?.[legId];
+      const hasOverride =
+        typeof overrideVal === 'number' &&
+        Number.isFinite(overrideVal) &&
+        overrideVal >= 0;
+      legs.push({
+        ...leg,
+        id: legId,
+        estimatedOneWayJpy: leg.oneWayJpy,
+        oneWayJpy: hasOverride ? Math.round(overrideVal) : leg.oneWayJpy,
+        isCustomFare: hasOverride,
+      });
     }
   }
   return legs;

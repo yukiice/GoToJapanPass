@@ -53,11 +53,22 @@ interface HoverTooltip {
   note?: string;
 }
 
+export type MapSpotFilter =
+  | 'all'
+  | 'onsen'
+  | 'shrine'
+  | 'theme_park'
+  | 'ski'
+  | 'scenic'
+  | 'airport';
+
 interface JapanPassMapProps {
   /** 当前在地图上高亮叠加的通票 ID（1~4 款；为空时展示全国骨架与可点站点） */
   selectedPassIds: string[];
   /** 当前选中的区域（当 selectedPassIds 为空且无聚焦站点时自动缩放至对应区域） */
   activeRegion?: RegionId | 'all';
+  /** 景区/站点类别高亮筛选图层（all = 默认 4 级缩放渐进显示） */
+  spotFilter?: MapSpotFilter;
   /** 外部受控的选中站点 ID（用于主页点击地图站点弹出外部 Pass 面板） */
   selectedStationId?: string | null;
   /** 点击地图站点时的回调（提供时交由外层渲染 Pass 面板，不重复渲染内置浮卡） */
@@ -90,6 +101,7 @@ const PASS_BY_ID: Record<string, PassItem> = Object.fromEntries(
 export function JapanPassMap({
   selectedPassIds,
   activeRegion = 'all',
+  spotFilter = 'all',
   selectedStationId,
   onStationSelect,
   focusStationId,
@@ -258,13 +270,21 @@ export function JapanPassMap({
     };
   }, [selectedPassIds]);
 
-  // 3. Build stations GeoJSON (all 572 stations; 4-tier zoom layers control progressive visibility)
+  // 3. Build stations GeoJSON (all 572 stations; 4-tier zoom layers + optional spot category filter)
   const stationsGeoJson = useMemo<FeatureCollection>(() => {
     const hasSelection = selectedPassIds.length > 0;
+    const isFilteringSpot = spotFilter !== 'all';
     return {
       type: 'FeatureCollection',
       features: MAP_STATIONS.map((st) => {
         const isActive = hasSelection ? activeStationSet.has(st.id) : true;
+        const isSelected = effectiveSelectedStationId === st.id;
+        const isSpotMatch =
+          isFilteringSpot &&
+          (spotFilter === 'airport'
+            ? Boolean(st.isAirport)
+            : st.spotType === spotFilter);
+        const isSpotDimmed = isFilteringSpot && !isSpotMatch && !isSelected;
         return {
           type: 'Feature',
           properties: {
@@ -276,7 +296,9 @@ export function JapanPassMap({
             spotType: st.spotType ?? '',
             isAirport: st.isAirport ? 1 : 0,
             isActive: isActive ? 1 : 0,
-            isSelected: effectiveSelectedStationId === st.id ? 1 : 0,
+            isSelected: isSelected ? 1 : 0,
+            isSpotMatch: isSpotMatch ? 1 : 0,
+            isSpotDimmed: isSpotDimmed ? 1 : 0,
           },
           geometry: {
             type: 'Point',
@@ -285,7 +307,7 @@ export function JapanPassMap({
         };
       }),
     };
-  }, [selectedPassIds.length, activeStationSet, effectiveSelectedStationId]);
+  }, [selectedPassIds.length, activeStationSet, effectiveSelectedStationId, spotFilter]);
 
   // 3b. Build user's multi-stop itinerary trajectory & numbered pins GeoJSON
   const { tripRouteGeoJson, tripStopsGeoJson } = useMemo(() => {
@@ -583,7 +605,20 @@ export function JapanPassMap({
           'circle-color': ['case', ['==', ['get', 'isActive'], 1], '#FFFFFF', '#E7E5E0'],
           'circle-stroke-color': ['case', ['==', ['get', 'isActive'], 1], spotStrokeColor, '#CBD5E1'],
           'circle-stroke-width': ['case', ['==', ['get', 'isActive'], 1], 1.5, 1],
-          'circle-opacity': ['case', ['==', ['get', 'isActive'], 1], 0.95, 0.42],
+          'circle-stroke-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.12,
+            1,
+          ],
+          'circle-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.12,
+            ['==', ['get', 'isActive'], 1],
+            0.95,
+            0.42,
+          ],
         },
       });
 
@@ -611,7 +646,20 @@ export function JapanPassMap({
           'circle-color': ['case', ['==', ['get', 'isActive'], 1], '#FFFFFF', '#E7E5E0'],
           'circle-stroke-color': ['case', ['==', ['get', 'isActive'], 1], spotStrokeColor, '#CBD5E1'],
           'circle-stroke-width': ['case', ['==', ['get', 'isActive'], 1], 1.6, 1],
-          'circle-opacity': ['case', ['==', ['get', 'isActive'], 1], 0.96, 0.45],
+          'circle-stroke-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.14,
+            1,
+          ],
+          'circle-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.14,
+            ['==', ['get', 'isActive'], 1],
+            0.96,
+            0.45,
+          ],
         },
       });
 
@@ -653,7 +701,20 @@ export function JapanPassMap({
             '#94A3B8',
           ],
           'circle-stroke-width': ['case', ['==', ['get', 'isActive'], 1], 1.8, 1],
-          'circle-opacity': ['case', ['==', ['get', 'isActive'], 1], 1, 0.48],
+          'circle-stroke-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.15,
+            1,
+          ],
+          'circle-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.15,
+            ['==', ['get', 'isActive'], 1],
+            1,
+            0.48,
+          ],
         },
       });
 
@@ -711,7 +772,20 @@ export function JapanPassMap({
             2,
             1.2,
           ],
-          'circle-opacity': ['case', ['==', ['get', 'isActive'], 1], 1, 0.55],
+          'circle-stroke-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.15,
+            1,
+          ],
+          'circle-opacity': [
+            'case',
+            ['==', ['get', 'isSpotDimmed'], 1],
+            0.18,
+            ['==', ['get', 'isActive'], 1],
+            1,
+            0.55,
+          ],
         },
       });
 
@@ -726,6 +800,8 @@ export function JapanPassMap({
           ['==', ['get', 'tier'], 4],
           ['!=', ['get', 'isSelected'], 1],
           ['==', ['get', 'isActive'], 1],
+          ['!=', ['get', 'isSpotDimmed'], 1],
+          ['!=', ['get', 'isSpotMatch'], 1],
         ],
         layout: {
           'text-field': ['get', 'name'],
@@ -753,6 +829,8 @@ export function JapanPassMap({
           ['==', ['get', 'tier'], 3],
           ['!=', ['get', 'isSelected'], 1],
           ['==', ['get', 'isActive'], 1],
+          ['!=', ['get', 'isSpotDimmed'], 1],
+          ['!=', ['get', 'isSpotMatch'], 1],
         ],
         layout: {
           'text-field': ['get', 'name'],
@@ -780,6 +858,8 @@ export function JapanPassMap({
           ['==', ['get', 'tier'], 2],
           ['!=', ['get', 'isSelected'], 1],
           ['==', ['get', 'isActive'], 1],
+          ['!=', ['get', 'isSpotDimmed'], 1],
+          ['!=', ['get', 'isSpotMatch'], 1],
         ],
         layout: {
           'text-field': [
@@ -810,7 +890,12 @@ export function JapanPassMap({
         filter: [
           'any',
           ['==', ['get', 'isSelected'], 1],
-          ['==', ['get', 'tier'], 1],
+          [
+            'all',
+            ['==', ['get', 'tier'], 1],
+            ['!=', ['get', 'isSpotDimmed'], 1],
+            ['!=', ['get', 'isSpotMatch'], 1],
+          ],
         ],
         layout: {
           'text-field': [
@@ -856,6 +941,91 @@ export function JapanPassMap({
             '#1C1917',
             '#78716C',
           ],
+          'text-halo-color': '#FAF9F6',
+          'text-halo-width': 1.9,
+        },
+      });
+
+      // Layer 8b: Scenic Category Spotlight Layers (visible at ALL zoom levels when spotFilter is active)
+      const spotFillColor: maplibregl.ExpressionSpecification = [
+        'case',
+        ['==', ['get', 'isAirport'], 1],
+        '#C9402C',
+        [
+          'match',
+          ['get', 'spotType'],
+          'onsen',
+          '#D97706',
+          'shrine',
+          '#C9402C',
+          'theme_park',
+          '#DB2777',
+          'ski',
+          '#0284C7',
+          'scenic',
+          '#0D9488',
+          '#1B365D',
+        ],
+      ];
+
+      map.addLayer({
+        id: 'station-spot-filter-hit',
+        type: 'circle',
+        source: 'stations',
+        filter: ['==', ['get', 'isSpotMatch'], 1],
+        paint: {
+          'circle-radius': 15,
+          'circle-color': '#000000',
+          'circle-opacity': 0,
+        },
+      });
+      map.addLayer({
+        id: 'station-spot-filter-circles',
+        type: 'circle',
+        source: 'stations',
+        filter: ['==', ['get', 'isSpotMatch'], 1],
+        paint: {
+          'circle-radius': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            4.5,
+            5.0,
+            9.5,
+            6.8,
+          ],
+          'circle-color': spotFillColor,
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': 2.0,
+          'circle-opacity': ['case', ['==', ['get', 'isActive'], 1], 0.98, 0.55],
+        },
+      });
+      map.addLayer({
+        id: 'station-spot-filter-labels',
+        type: 'symbol',
+        source: 'stations',
+        filter: [
+          'all',
+          ['==', ['get', 'isSpotMatch'], 1],
+          ['!=', ['get', 'isSelected'], 1],
+        ],
+        layout: {
+          'text-field': [
+            'step',
+            ['zoom'],
+            ['get', 'shortName'],
+            8.2,
+            ['get', 'name'],
+          ],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 4.8, 10.2, 9.5, 12.2],
+          'text-offset': [0, 1.08],
+          'text-anchor': 'top',
+          'text-allow-overlap': false,
+          'text-padding': 3,
+          'symbol-sort-key': 0.5,
+        },
+        paint: {
+          'text-color': spotFillColor,
           'text-halo-color': '#FAF9F6',
           'text-halo-width': 1.9,
         },
@@ -922,8 +1092,10 @@ export function JapanPassMap({
         map.on('mouseleave', layerId, handleLeave);
       }
 
-      // Interactive hover & prioritized single-fire click on all 4 tiers of stations & labels
+      // Interactive hover & prioritized single-fire click on spotlight + 4 tiers of stations & labels
       const stationInteractiveLayers = [
+        'station-spot-filter-hit',
+        'station-spot-filter-labels',
         'station-hit-t1',
         'station-labels-t1',
         'station-hit-t2',
@@ -948,11 +1120,14 @@ export function JapanPassMap({
             layers: stationInteractiveLayers.filter((id) => Boolean(map.getLayer(id))),
           });
           if (!rendered.length) return;
-          // Prioritize selected -> Tier 1 -> Tier 2 -> Tier 3
+          // Prioritize selected -> spot-filter match -> Tier 1 -> Tier 2 -> Tier 3 -> Tier 4
           rendered.sort((a, b) => {
             const sa = Number(a.properties?.isSelected ?? 0);
             const sb = Number(b.properties?.isSelected ?? 0);
             if (sa !== sb) return sb - sa;
+            const ma = Number(a.properties?.isSpotMatch ?? 0);
+            const mb = Number(b.properties?.isSpotMatch ?? 0);
+            if (ma !== mb) return mb - ma;
             return Number(a.properties?.tier ?? 3) - Number(b.properties?.tier ?? 3);
           });
           const sid = rendered[0]?.properties?.stationId;
@@ -1149,7 +1324,11 @@ export function JapanPassMap({
           </button>
           {!compact && (
             <span className="hidden items-center gap-1 border-l border-[#E7E5E0] pl-2 text-[10px] text-[#78716C] sm:inline-flex">
-              {currentZoom >= 10.4 ? (
+              {spotFilter !== 'all' ? (
+                <span className="font-semibold text-[#C9402C]">
+                  已全图高亮筛选景区 · 点击任意彩点查可用通票
+                </span>
+              ) : currentZoom >= 10.4 ? (
                 <span className="font-semibold text-emerald-700">
                   已展开全部 {MAP_STATIONS.length} 景区与街道级细站
                 </span>

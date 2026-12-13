@@ -8,6 +8,7 @@ const VALID_PASS_IDS = new Set(ALL_PASSES.map((p) => p.id));
 export interface PersistedTripState {
   stops: TripStop[];
   tripDays: number;
+  fareOverrides?: Record<string, number>;
   currency?: 'JPY' | 'CNY';
   cnyRate?: number;
 }
@@ -16,6 +17,7 @@ export interface DecodedShareState {
   stops: TripStop[];
   tripDays: number;
   passIds: string[];
+  fareOverrides: Record<string, number>;
 }
 
 /** Encode stops like "1:nrt,1:tokyo,3:kawaguchiko" into a compact shareable URL */
@@ -23,6 +25,7 @@ export function buildShareTripUrl(params: {
   stops: TripStop[];
   tripDays: number;
   passIds?: string[];
+  fareOverrides?: Record<string, number>;
 }): string {
   const url = new URL(window.location.href);
   url.search = '';
@@ -35,6 +38,17 @@ export function buildShareTripUrl(params: {
   url.searchParams.set('days', String(params.tripDays));
   if (params.passIds && params.passIds.length > 0) {
     url.searchParams.set('passes', params.passIds.slice(0, 4).join(','));
+  }
+  if (params.fareOverrides) {
+    const entries = Object.entries(params.fareOverrides).filter(
+      ([, v]) => typeof v === 'number' && Number.isFinite(v) && v >= 0
+    );
+    if (entries.length > 0) {
+      url.searchParams.set(
+        'ov',
+        entries.map(([k, v]) => `${k}=${Math.round(v)}`).join(',')
+      );
+    }
   }
   return url.toString();
 }
@@ -76,8 +90,20 @@ export function parseShareStateFromUrl(): DecodedShareState | null {
       }
     }
 
+    const fareOverrides: Record<string, number> = {};
+    const rawOv = params.get('ov');
+    if (rawOv) {
+      for (const part of rawOv.split(',')) {
+        const [k, vStr] = part.split('=');
+        const v = Number(vStr);
+        if (k && Number.isFinite(v) && v >= 0 && v <= 500000) {
+          fareOverrides[k.trim()] = Math.round(v);
+        }
+      }
+    }
+
     if (stops.length === 0 && passIds.length === 0) return null;
-    return { stops, tripDays, passIds: passIds.slice(0, 4) };
+    return { stops, tripDays, passIds: passIds.slice(0, 4), fareOverrides };
   } catch {
     return null;
   }
@@ -102,9 +128,18 @@ export function loadPersistedTripState(): PersistedTripState | null {
       typeof parsed.tripDays === 'number' && parsed.tripDays >= 1
         ? parsed.tripDays
         : 5;
+    const fareOverrides: Record<string, number> = {};
+    if (parsed.fareOverrides && typeof parsed.fareOverrides === 'object') {
+      for (const [k, v] of Object.entries(parsed.fareOverrides)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 500000) {
+          fareOverrides[k] = Math.round(v);
+        }
+      }
+    }
     return {
       stops,
       tripDays,
+      fareOverrides,
       currency:
         parsed.currency === 'CNY' || parsed.currency === 'JPY'
           ? parsed.currency

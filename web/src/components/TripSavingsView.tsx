@@ -19,6 +19,12 @@ import {
   CalendarDays,
   ChevronUp,
   ChevronDown,
+  SlidersHorizontal,
+  FileText,
+  Printer,
+  Columns3,
+  Check,
+  X,
 } from 'lucide-react';
 import { formatCny, formatJpy } from '../data';
 import {
@@ -56,14 +62,19 @@ interface TripSavingsViewProps {
   cnyRate: number;
   tripStops: TripStop[];
   tripDays: number;
+  fareOverrides: Record<string, number>;
   onAddTripStop: (stationId: string) => void;
   onRemoveTripStopAt: (index: number) => void;
   onUpdateTripStopDay: (index: number, day: number) => void;
   onMoveTripStop: (index: number, delta: -1 | 1) => void;
+  onSetLegFareOverride: (legId: string, jpy: number | null) => void;
+  onResetAllFareOverrides: () => void;
   onClearTripStops: () => void;
   onSetTripStops: (stops: TripStop[], days?: number) => void;
   onSetTripDays: (days: number) => void;
   onShareTrip: (explicitPassIds?: string[]) => void;
+  onExportMarkdown: () => void;
+  onPrintItinerary: () => void;
   onViewPlanOnMap: (passIds: string[]) => void;
   onViewTripPlanOnMap: (passIds: string[]) => void;
   onInspectPass: (pass: PassItem) => void;
@@ -86,14 +97,19 @@ export function TripSavingsView({
   cnyRate,
   tripStops,
   tripDays,
+  fareOverrides,
   onAddTripStop,
   onRemoveTripStopAt,
   onUpdateTripStopDay,
   onMoveTripStop,
+  onSetLegFareOverride,
+  onResetAllFareOverrides,
   onClearTripStops,
   onSetTripStops,
   onSetTripDays,
   onShareTrip,
+  onExportMarkdown,
+  onPrintItinerary,
   onViewPlanOnMap,
   onViewTripPlanOnMap,
   onInspectPass,
@@ -113,6 +129,9 @@ export function TripSavingsView({
   // 572-station search input state
   const [stopQuery, setStopQuery] = useState('');
   const [activePresetId, setActivePresetId] = useState<string>('');
+  const [editingLegId, setEditingLegId] = useState<string | null>(null);
+  const [fareDraft, setFareDraft] = useState<string>('');
+  const [pinnedPlanIds, setPinnedPlanIds] = useState<string[]>([]);
 
   // Classic 33-leg mode state
   const [activeTemplateId, setActiveTemplateId] = useState<string>(
@@ -141,14 +160,19 @@ export function TripSavingsView({
       .slice(0, 8);
   }, [stopQuery]);
 
-  // 572-station multi-day trip evaluation
+  // 572-station multi-day trip evaluation (respecting per-leg fare overrides)
   const stationLegs = useMemo(
-    () => buildLegsFromStopSequence(tripStops),
-    [tripStops]
+    () => buildLegsFromStopSequence(tripStops, fareOverrides),
+    [tripStops, fareOverrides]
   );
   const stationEval = useMemo(
     () => evaluateCustomStationTrip(stationLegs, tripDays),
     [stationLegs, tripDays]
+  );
+
+  const customFareCount = useMemo(
+    () => stationLegs.filter((l) => l.isCustomFare).length,
+    [stationLegs]
   );
 
   // Classic 33-leg evaluation
@@ -227,6 +251,59 @@ export function TripSavingsView({
       ? Math.round((bestPlan.savingJpy / activeEval.cashTotalJpy) * 100)
       : 0;
 
+  // Keep side-by-side pinned plans valid & pre-populated with Top 2 candidate plans
+  const activePlanIdsKey = activeEval.plans.map((p) => p.id).join('|');
+  useEffect(() => {
+    const validIds = new Set(activeEval.plans.map((p) => p.id));
+    setPinnedPlanIds((prev) => {
+      const kept = prev.filter((id) => validIds.has(id));
+      if (kept.length >= 2) return kept.slice(0, 3);
+      const defaults = activeEval.plans
+        .slice(0, 2)
+        .map((p) => p.id)
+        .filter((id) => !kept.includes(id));
+      return [...kept, ...defaults].slice(0, 3);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePlanIdsKey]);
+
+  const togglePinPlan = (planId: string) => {
+    setPinnedPlanIds((prev) => {
+      if (prev.includes(planId)) {
+        return prev.filter((id) => id !== planId);
+      }
+      if (prev.length >= 3) {
+        return [...prev.slice(1), planId];
+      }
+      return [...prev, planId];
+    });
+  };
+
+  const comparedPlans = useMemo(
+    () =>
+      pinnedPlanIds
+        .map((id) => activeEval.plans.find((p) => p.id === id))
+        .filter((p): p is (typeof activeEval.plans)[number] => Boolean(p)),
+    [pinnedPlanIds, activeEval.plans]
+  );
+
+  const openLegFareEditor = (legId: string, currentJpy: number) => {
+    if (editingLegId === legId) {
+      setEditingLegId(null);
+      return;
+    }
+    setEditingLegId(legId);
+    setFareDraft(String(currentJpy));
+  };
+
+  const commitLegFareDraft = (legId: string) => {
+    const parsed = Number(fareDraft.replace(/[^\d]/g, ''));
+    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 500000) {
+      onSetLegFareOverride(legId, Math.round(parsed));
+    }
+    setEditingLegId(null);
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -277,26 +354,48 @@ export function TripSavingsView({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isStationsMode && tripStops.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                onShareTrip(
-                  stationEval.bestPlan && stationEval.bestPlan.savingJpy > 0
-                    ? stationEval.bestPlan.passes.map((p) => p.id)
-                    : []
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#1B365D]/25 bg-[#1B365D]/[0.06] px-3 py-1.5 text-xs font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              复制分享链接
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  onShareTrip(
+                    stationEval.bestPlan && stationEval.bestPlan.savingJpy > 0
+                      ? stationEval.bestPlan.passes.map((p) => p.id)
+                      : []
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#1B365D]/25 bg-[#1B365D]/[0.06] px-3 py-1.5 text-xs font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                分享链接
+              </button>
+              {stationLegs.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onExportMarkdown}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-bold text-[#44403C] transition hover:border-[#1B365D]/40 hover:bg-white hover:text-[#1B365D]"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    复制 Markdown
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onPrintItinerary}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] px-3 py-1.5 text-xs font-bold text-[#44403C] transition hover:border-[#1B365D]/40 hover:bg-white hover:text-[#1B365D]"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    打印 / 存 PDF
+                  </button>
+                </>
+              )}
+            </>
           )}
-          <span className="hidden text-[11px] text-[#78716C] md:inline">
+          <span className="hidden text-[11px] text-[#78716C] xl:inline">
             {isStationsMode
-              ? '自动按天滑动优化通票最佳启用窗口 · 已本地自动保存'
+              ? '自动滑动优化启用窗口 · 支持单段票价微调'
               : '按 33 条高人气干线官方参考价快速比价'}
           </span>
         </div>
@@ -463,11 +562,28 @@ export function TripSavingsView({
 
               {/* Ordered Multi-Day Stops & Per-Leg Rail Fare Breakdown */}
               <section className="rounded-2xl border border-[#E7E5E0] bg-white p-5 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)]">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-[#1C1917]">
-                    按天行程连线（{tripStops.length} 站 · {stationLegs.length}{' '}
-                    段交通）
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-[#1C1917]">
+                      按天行程连线（{tripStops.length} 站 · {stationLegs.length}{' '}
+                      段交通）
+                    </h3>
+                    {customFareCount > 0 && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                        已微调 {customFareCount} 段票价
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingLegId(null);
+                            onResetAllFareOverrides();
+                          }}
+                          className="underline hover:text-[#C9402C]"
+                        >
+                          全部恢复
+                        </button>
+                      </span>
+                    )}
+                  </div>
                   <span className="text-xs font-semibold text-[#57534E]">
                     单买估算：
                     <strong className="ml-1 text-sm font-extrabold text-[#1C1917]">
@@ -567,36 +683,166 @@ export function TripSavingsView({
                           </div>
 
                           {leg && (
-                            <div className="my-1 ml-4 flex flex-wrap items-center justify-between gap-2 border-l-2 border-dashed border-[#D6D3CD] pl-4 text-[11px] text-[#57534E]">
-                              <span>
-                                <span className="font-mono text-[10px] font-bold text-[#78716C]">
-                                  D{leg.day}
-                                </span>{' '}
-                                ·{' '}
-                                <strong className="text-[#1B365D]">
-                                  {leg.modeLabel}
-                                </strong>{' '}
-                                · 约 {leg.distanceKm} km · 单买约{' '}
-                                <strong className="text-[#1C1917]">
-                                  {fmt(leg.oneWayJpy)}
-                                </strong>
-                              </span>
-                              {breakdown && (
-                                <span
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                    breakdown.status === 'included'
-                                      ? 'bg-emerald-50 text-emerald-700'
+                            <div className="my-1 ml-4 border-l-2 border-dashed border-[#D6D3CD] pl-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#57534E]">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>
+                                    <span className="font-mono text-[10px] font-bold text-[#78716C]">
+                                      D{leg.day}
+                                    </span>{' '}
+                                    ·{' '}
+                                    <strong className="text-[#1B365D]">
+                                      {leg.modeLabel}
+                                    </strong>{' '}
+                                    · 约 {leg.distanceKm} km · 单买约{' '}
+                                    <strong
+                                      className={
+                                        leg.isCustomFare
+                                          ? 'text-amber-800'
+                                          : 'text-[#1C1917]'
+                                      }
+                                    >
+                                      {fmt(leg.oneWayJpy)}
+                                    </strong>
+                                    {leg.isCustomFare && (
+                                      <span className="ml-1 text-[10px] text-[#A8A29E] line-through">
+                                        {fmt(leg.estimatedOneWayJpy)}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openLegFareEditor(leg.id, leg.oneWayJpy)
+                                    }
+                                    className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                                      leg.isCustomFare
+                                        ? 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                                        : 'bg-[#F5F3EF] text-[#78716C] hover:bg-[#1B365D]/10 hover:text-[#1B365D]'
+                                    }`}
+                                  >
+                                    <SlidersHorizontal className="h-2.5 w-2.5" />
+                                    {leg.isCustomFare ? '已微调' : '微调票价'}
+                                  </button>
+                                </div>
+                                {breakdown && (
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      breakdown.status === 'included'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : breakdown.status === 'surcharge'
+                                          ? 'bg-amber-50 text-amber-800'
+                                          : 'bg-[#F5F3EF] text-[#78716C]'
+                                    }`}
+                                  >
+                                    {breakdown.status === 'included'
+                                      ? `全包（${breakdown.coveredByPassName}）`
                                       : breakdown.status === 'surcharge'
-                                        ? 'bg-amber-50 text-amber-800'
-                                        : 'bg-[#F5F3EF] text-[#78716C]'
-                                  }`}
-                                >
-                                  {breakdown.status === 'included'
-                                    ? `全包（${breakdown.coveredByPassName}）`
-                                    : breakdown.status === 'surcharge'
-                                      ? `补特急券 ${fmt(breakdown.surchargeJpy)}`
-                                      : '需单买车票'}
-                                </span>
+                                        ? `补特急券 ${fmt(breakdown.surchargeJpy)}`
+                                        : '需单买车票'}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Inline Per-Leg Fare Override Editor */}
+                              {editingLegId === leg.id && (
+                                <div className="mt-1.5 rounded-xl border border-[#1B365D]/20 bg-[#FAF9F6] p-2.5 text-[11px] shadow-xs">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <label className="font-semibold text-[#44403C]">
+                                      本段实付单程（JPY）：
+                                    </label>
+                                    <div className="flex items-center gap-1">
+                                      <span className="font-mono font-bold text-[#78716C]">
+                                        ¥
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        max={500000}
+                                        step={100}
+                                        value={fareDraft}
+                                        onChange={(e) =>
+                                          setFareDraft(e.target.value)
+                                        }
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            commitLegFareDraft(leg.id);
+                                          } else if (e.key === 'Escape') {
+                                            setEditingLegId(null);
+                                          }
+                                        }}
+                                        className="w-24 rounded-lg border border-[#D6D3CD] bg-white px-2 py-1 font-mono text-xs font-bold text-[#1C1917] focus:border-[#1B365D] focus:outline-none"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          commitLegFareDraft(leg.id)
+                                        }
+                                        className="rounded-lg bg-[#1B365D] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#142847]"
+                                      >
+                                        应用
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingLegId(null)}
+                                        aria-label="关闭调价面板"
+                                        className="rounded-lg p-1 text-[#78716C] hover:bg-[#EDEAE4] hover:text-[#1C1917]"
+                                      >
+                                        <X className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onSetLegFareOverride(
+                                          leg.id,
+                                          leg.estimatedOneWayJpy + 1500
+                                        );
+                                        setEditingLegId(null);
+                                      }}
+                                      className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                                    >
+                                      +¥1,500 特急/指定席
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onSetLegFareOverride(
+                                          leg.id,
+                                          leg.estimatedOneWayJpy + 3000
+                                        );
+                                        setEditingLegId(null);
+                                      }}
+                                      className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                                    >
+                                      +¥3,000 绿色车厢
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onSetLegFareOverride(leg.id, 1500);
+                                        setEditingLegId(null);
+                                      }}
+                                      className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                                    >
+                                      改高速巴士 ¥1,500
+                                    </button>
+                                    {leg.isCustomFare && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onSetLegFareOverride(leg.id, null);
+                                          setEditingLegId(null);
+                                        }}
+                                        className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-[#C9402C] transition hover:bg-rose-100"
+                                      >
+                                        恢复原估 {fmt(leg.estimatedOneWayJpy)}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
                               )}
                             </div>
                           )}
@@ -1095,6 +1341,27 @@ export function TripSavingsView({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => togglePinPlan(plan.id)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                              pinnedPlanIds.includes(plan.id)
+                                ? 'bg-[#1B365D] text-white'
+                                : 'border border-[#E7E5E0] bg-white text-[#57534E] hover:border-[#1B365D]/40 hover:text-[#1B365D]'
+                            }`}
+                          >
+                            {pinnedPlanIds.includes(plan.id) ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                对比中
+                              </>
+                            ) : (
+                              <>
+                                <Columns3 className="h-3 w-3" />
+                                并排对比
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               isStationsMode
                                 ? onViewTripPlanOnMap(
@@ -1127,6 +1394,282 @@ export function TripSavingsView({
           )}
         </div>
       </div>
+
+      {/* Full-Width Side-by-Side Plan Comparison Matrix */}
+      {activeLegCount > 0 && comparedPlans.length > 0 && (
+        <section className="overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white p-5 shadow-[0_2px_12px_-4px_rgba(28,25,23,0.06)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#1C1917]">
+                <Columns3 className="h-4 w-4 text-[#1B365D]" />
+                多方案并排对比（全程单买 vs 已选 {comparedPlans.length} 套候选方案）
+              </h3>
+              <p className="mt-0.5 text-xs text-[#78716C]">
+                在右侧「候选通票榜单」点击「并排对比」可自由替换对比列（最多同时对比 3 套方案，全部按 1 位成人实付核算）
+              </p>
+            </div>
+            {isStationsMode && stationLegs.length > 0 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onExportMarkdown}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] px-3 py-1 text-xs font-bold text-[#44403C] transition hover:border-[#1B365D]/40 hover:text-[#1B365D]"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  导出 Markdown 对比表
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#E7E5E0] bg-[#FAF9F6]">
+                  <th className="w-32 px-3 py-2.5 text-[11px] font-bold text-[#78716C]">
+                    对比维度
+                  </th>
+                  <th className="px-3 py-2.5 font-extrabold text-[#44403C]">
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-[#E7E5E0] px-1.5 py-0.5 text-[10px] font-bold text-[#44403C]">
+                        基准
+                      </span>
+                      全程单买 / IC卡
+                    </div>
+                  </th>
+                  {comparedPlans.map((plan) => {
+                    const isTop =
+                      bestPlan &&
+                      plan.id === bestPlan.id &&
+                      plan.savingJpy > 0;
+                    return (
+                      <th
+                        key={plan.id}
+                        className={`px-3 py-2.5 align-top ${
+                          isTop ? 'bg-emerald-50/60' : ''
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {isTop && (
+                                <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                                  最省钱
+                                </span>
+                              )}
+                              <span className="font-extrabold text-[#1C1917]">
+                                {plan.passes.map((p) => p.name).join(' + ')}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[10px] font-medium text-[#78716C]">
+                              {plan.variantLabels.join(' ＋ ')}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => togglePinPlan(plan.id)}
+                            aria-label="移出对比"
+                            title="移出对比"
+                            className="rounded p-0.5 text-[#A8A29E] transition hover:bg-white hover:text-[#C9402C]"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1EFEA]">
+                <tr>
+                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                    1 人总支出
+                  </td>
+                  <td className="px-3 py-2.5 font-mono text-sm font-extrabold text-[#1C1917]">
+                    {fmt(activeEval.cashTotalJpy)}
+                    <div className="text-[10px] font-normal text-[#78716C]">
+                      {fmtSub(activeEval.cashTotalJpy)}
+                    </div>
+                  </td>
+                  {comparedPlans.map((plan) => {
+                    const isBest =
+                      bestPlan &&
+                      plan.id === bestPlan.id &&
+                      plan.savingJpy > 0;
+                    return (
+                      <td
+                        key={plan.id}
+                        className={`px-3 py-2.5 font-mono text-sm font-extrabold ${
+                          isBest
+                            ? 'bg-emerald-50/40 text-emerald-800'
+                            : 'text-[#1C1917]'
+                        }`}
+                      >
+                        {fmt(plan.totalCostJpy)}
+                        <div className="text-[10px] font-normal text-[#78716C]">
+                          {fmtSub(plan.totalCostJpy)}
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                <tr>
+                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                    对比单买差额
+                  </td>
+                  <td className="px-3 py-2.5 text-[#78716C]">基准（¥0）</td>
+                  {comparedPlans.map((plan) => {
+                    const isSaving = plan.savingJpy > 0;
+                    const pct =
+                      activeEval.cashTotalJpy > 0
+                        ? Math.round(
+                            (Math.abs(plan.savingJpy) /
+                              activeEval.cashTotalJpy) *
+                              100
+                          )
+                        : 0;
+                    return (
+                      <td key={plan.id} className="px-3 py-2.5">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                            isSaving
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-[#C9402C]'
+                          }`}
+                        >
+                          {isSaving
+                            ? `立省 ${fmt(plan.savingJpy)}（-${pct}%）`
+                            : `倒贵 ${fmt(Math.abs(plan.savingJpy))}`}
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                <tr>
+                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                    建议启用窗口
+                  </td>
+                  <td className="px-3 py-2.5 text-[#78716C]">
+                    随刷随走 · 无需换票
+                  </td>
+                  {comparedPlans.map((plan) => {
+                    const wins = getActivationWindows(plan);
+                    return (
+                      <td key={plan.id} className="px-3 py-2.5">
+                        {wins.length > 0 ? (
+                          <div className="flex flex-col gap-1">
+                            {wins.map((w) => (
+                              <span
+                                key={w.passId}
+                                className="inline-flex w-fit items-center gap-1 rounded bg-[#1B365D]/[0.08] px-1.5 py-0.5 text-[10px] font-semibold text-[#1B365D]"
+                              >
+                                <CalendarDays className="h-3 w-3 shrink-0" />
+                                {plan.passes.length > 1
+                                  ? `${w.passName.replace(/（.*?）/g, '')}：${w.label}`
+                                  : w.label}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-[#78716C]">
+                            行程期内按规则启用
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                <tr>
+                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                    费用明细构成
+                  </td>
+                  <td className="px-3 py-2.5 text-[#57534E]">
+                    全部 {activeLegCount} 段按实单买
+                  </td>
+                  {comparedPlans.map((plan) => (
+                    <td
+                      key={plan.id}
+                      className="px-3 py-2.5 text-[11px] leading-relaxed text-[#57534E]"
+                    >
+                      <div>通票面值：{fmt(plan.passCostJpy)}</div>
+                      {plan.surchargeJpy > 0 && (
+                        <div className="text-amber-800">
+                          特急补票：{fmt(plan.surchargeJpy)}
+                        </div>
+                      )}
+                      {plan.uncoveredCashJpy > 0 && (
+                        <div>未覆盖段：{fmt(plan.uncoveredCashJpy)}</div>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+
+                <tr>
+                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                    行程覆盖率
+                  </td>
+                  <td className="px-3 py-2.5 text-[#78716C]">—</td>
+                  {comparedPlans.map((plan) => {
+                    const covCount =
+                      'coveredLegCount' in plan
+                        ? plan.coveredLegCount
+                        : activeLegCount;
+                    const totCount =
+                      'totalLegCount' in plan
+                        ? plan.totalLegCount
+                        : activeLegCount;
+                    const pct =
+                      totCount > 0 ? Math.round((covCount / totCount) * 100) : 0;
+                    return (
+                      <td key={plan.id} className="px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#EDEAE4]">
+                            <div
+                              className="h-full rounded-full bg-[#1B365D]"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-[11px] font-bold text-[#1C1917]">
+                            {covCount}/{totCount} 段（{pct}%）
+                          </span>
+                        </div>
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                <tr>
+                  <td className="px-3 py-2.5 font-semibold text-[#57534E]">
+                    快捷操作
+                  </td>
+                  <td className="px-3 py-2.5 text-[11px] text-[#78716C]">
+                    Suica / ICOCA 即可
+                  </td>
+                  {comparedPlans.map((plan) => (
+                    <td key={plan.id} className="px-3 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isStationsMode
+                            ? onViewTripPlanOnMap(plan.passes.map((p) => p.id))
+                            : onViewPlanOnMap(plan.passes.map((p) => p.id))
+                        }
+                        className="inline-flex items-center gap-1 rounded-full bg-[#1B365D] px-3 py-1 text-[11px] font-bold text-white transition hover:bg-[#142847]"
+                      >
+                        <MapIcon className="h-3 w-3" />
+                        在地图画线对比
+                      </button>
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </motion.div>
   );
 }
