@@ -1,0 +1,977 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Search,
+  X,
+  MapPin,
+  Layers,
+  Check,
+  ArrowUpRight,
+  Scale,
+  Plane,
+  ChevronRight,
+  Compass,
+  Sparkles,
+} from 'lucide-react';
+import {
+  ALL_PASSES,
+  formatCny,
+  formatJpy,
+  getMinAdultPrice,
+  matchesSearch,
+} from '../data';
+import {
+  MAP_STATIONS,
+  STATION_BY_ID,
+  type MapStation,
+  type SpotCategory,
+} from '../data/map-topology';
+import { getPassesCoveringStation } from '../data/pass-map-coverage';
+import {
+  EXPRESS_POLICY_LABELS,
+  type PassItem,
+  type RegionId,
+} from '../types/pass';
+import { JapanPassMap } from './JapanPassMap';
+import { HighlightText } from './HighlightText';
+
+export type MapPanelContext =
+  | { kind: 'none' }
+  | { kind: 'station'; stationId: string }
+  | { kind: 'search'; query: string }
+  | { kind: 'passes'; title: string; passIds: string[] };
+
+interface HomeMapViewProps {
+  currency: 'JPY' | 'CNY';
+  cnyRate: number;
+  /** 当前地图上画出的通票 ID（支持 0~4 款叠加） */
+  mapPassIds: string[];
+  /** 外部控制的弹出面板状态（支持从 Tab B 或省钱算账跳回主页时直接弹出） */
+  panelContext: MapPanelContext;
+  onSetPanelContext: (ctx: MapPanelContext) => void;
+  onSetMapPassIds: (ids: string[]) => void;
+  onToggleMapPass: (passId: string) => void;
+  onInspectPass: (pass: PassItem) => void;
+  onComparePasses: (passIds: string[]) => void;
+  onGoToAllPasses: () => void;
+}
+
+const PASS_BY_ID: Record<string, PassItem> = Object.fromEntries(
+  ALL_PASSES.map((p) => [p.id, p])
+);
+
+const SPOT_BADGE_META: Record<
+  SpotCategory,
+  { label: string; className: string }
+> = {
+  scenic: { label: '景区', className: 'bg-sky-50 text-sky-700' },
+  shrine: { label: '寺社', className: 'bg-rose-50 text-[#C9402C]' },
+  onsen: { label: '温泉', className: 'bg-amber-50 text-amber-800' },
+  theme_park: { label: '乐园', className: 'bg-fuchsia-50 text-fuchsia-700' },
+  ski: { label: '滑雪', className: 'bg-cyan-50 text-cyan-800' },
+};
+
+const QUICK_PLACES: { label: string; stationId: string }[] = [
+  { label: '东京迪士尼', stationId: 'maihama' },
+  { label: 'USJ 环球影城', stationId: 'usj' },
+  { label: '清水寺', stationId: 'kiyomizu-gojo' },
+  { label: '镰仓高校前', stationId: 'kamakura-kokomae' },
+  { label: '河口湖 / 富士山', stationId: 'kawaguchiko' },
+  { label: '上高地', stationId: 'kamikochi' },
+  { label: '白川乡', stationId: 'shirakawago' },
+  { label: '银山温泉', stationId: 'oishida' },
+  { label: '富田农场', stationId: 'nakafurano' },
+  { label: '由布院', stationId: 'yufuin' },
+];
+
+const REGION_JUMP_CHIPS: { label: string; region: RegionId | 'all' }[] = [
+  { label: '全国', region: 'all' },
+  { label: '关东', region: 'kanto' },
+  { label: '关西', region: 'kansai' },
+  { label: '中部北陆', region: 'chubu' },
+  { label: '北海道', region: 'hokkaido' },
+  { label: '东北', region: 'tohoku' },
+  { label: '中国山阴', region: 'chugoku' },
+  { label: '四国', region: 'shikoku' },
+  { label: '九州', region: 'kyushu' },
+  { label: '冲绳', region: 'okinawa' },
+];
+
+export function HomeMapView({
+  currency,
+  cnyRate,
+  mapPassIds,
+  panelContext,
+  onSetPanelContext,
+  onSetMapPassIds,
+  onToggleMapPass,
+  onInspectPass,
+  onComparePasses,
+  onGoToAllPasses,
+}: HomeMapViewProps) {
+  const [inputValue, setInputValue] = useState('');
+  const [isFocused, setIsFocused] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const [activeRegion, setActiveRegion] = useState<RegionId | 'all'>('all');
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+  const lastCommitAtRef = useRef<number>(0);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        setIsFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, []);
+
+  // Global "/" shortcut focuses map search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA'
+      ) {
+        e.preventDefault();
+        inputRef.current?.focus();
+      } else if (e.key === 'Escape' && isFocused) {
+        setIsFocused(false);
+        inputRef.current?.blur();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isFocused]);
+
+  // Autocomplete stations matching inputValue (typing does NOT filter/pop until confirmed!)
+  const stationSuggestions = useMemo(() => {
+    const q = inputValue.trim().replace(/\s+/g, '').toLowerCase();
+    if (!q) return [];
+    const scored: { station: MapStation; score: number; matchedAlias?: string }[] = [];
+
+    for (const st of MAP_STATIONS) {
+      const normName = st.name.replace(/\s+/g, '').toLowerCase();
+      const normJa = st.jaName.replace(/\s+/g, '').toLowerCase();
+      const aliases = st.aliases ?? [];
+
+      let score = -1;
+      let matchedAlias: string | undefined;
+
+      if (normName === q || normJa === q) {
+        score = 0;
+      } else {
+        const exactAlias = aliases.find(
+          (a) => a.replace(/\s+/g, '').toLowerCase() === q
+        );
+        if (exactAlias) {
+          score = 0;
+          if (!normName.includes(q)) matchedAlias = exactAlias;
+        } else if (normName.startsWith(q) || normJa.startsWith(q)) {
+          score = 1;
+        } else {
+          const prefixAlias = aliases.find((a) =>
+            a.replace(/\s+/g, '').toLowerCase().startsWith(q)
+          );
+          if (prefixAlias) {
+            score = 1;
+            if (!normName.includes(q)) matchedAlias = prefixAlias;
+          } else if (normName.includes(q)) {
+            score = 2;
+          } else {
+            const subAlias = aliases.find((a) =>
+              a.replace(/\s+/g, '').toLowerCase().includes(q)
+            );
+            if (subAlias) {
+              score = 2;
+              matchedAlias = subAlias;
+            } else if (normJa.includes(q)) {
+              score = 3;
+            }
+          }
+        }
+      }
+
+      if (score >= 0) {
+        scored.push({ station: st, score, matchedAlias });
+      }
+    }
+
+    scored.sort((a, b) => a.score - b.score || a.station.tier - b.station.tier);
+    return scored.slice(0, 7);
+  }, [inputValue]);
+
+  // Autocomplete passes matching inputValue
+  const passSuggestions = useMemo(() => {
+    if (!inputValue.trim()) return [];
+    return ALL_PASSES.filter((p) => matchesSearch(p, inputValue))
+      .sort((a, b) => b.popularity - a.popularity)
+      .slice(0, 4);
+  }, [inputValue]);
+
+  const flatActions = useMemo(() => {
+    const trimmed = inputValue.trim();
+    if (!trimmed) return [];
+    const list: Array<
+      | { type: 'search'; term: string }
+      | { type: 'station'; station: MapStation }
+      | { type: 'pass'; pass: PassItem }
+    > = [{ type: 'search', term: trimmed }];
+    for (const item of stationSuggestions)
+      list.push({ type: 'station', station: item.station });
+    for (const p of passSuggestions) list.push({ type: 'pass', pass: p });
+    return list;
+  }, [inputValue, stationSuggestions, passSuggestions]);
+
+  useEffect(() => {
+    setActiveIdx(-1);
+  }, [inputValue]);
+
+  // Ensure autocomplete dropdown closes whenever a new panel selection is committed
+  useEffect(() => {
+    if (panelContext.kind !== 'none') {
+      setIsFocused(false);
+    }
+  }, [panelContext]);
+
+  // Action: pick a station on the map or from autocomplete -> fly to it & pop matching passes!
+  const handleSelectStation = (station: MapStation) => {
+    lastCommitAtRef.current = Date.now();
+    setIsFocused(false);
+    inputRef.current?.blur();
+    onSetPanelContext({ kind: 'station', stationId: station.id });
+    // Keep overlaid passes if user already overlaid something covering this station;
+    // otherwise keep map focused cleanly on the station until they click a pass to draw it
+    const coveringIds = new Set(
+      getPassesCoveringStation(station.id).map((h) => h.pass.id)
+    );
+    if (!mapPassIds.some((id) => coveringIds.has(id))) {
+      onSetMapPassIds([]);
+    }
+  };
+
+  // Action: commit search query -> pop matching passes & auto-highlight the top matching pass
+  const handleCommitSearch = (raw: string) => {
+    const q = raw.trim();
+    if (!q) return;
+    lastCommitAtRef.current = Date.now();
+    setIsFocused(false);
+    inputRef.current?.blur();
+
+    // If query matches a station cleanly (exact name/alias OR unique station match when no pass name matches directly),
+    // fly directly to that station at fine zoom and pop all covering passes!
+    const normQ = q.replace(/\s+/g, '').toLowerCase();
+    const exactStation = MAP_STATIONS.find(
+      (st) =>
+        st.name.replace(/\s+/g, '').toLowerCase() === normQ ||
+        st.jaName.replace(/\s+/g, '').toLowerCase() === normQ ||
+        st.aliases?.some((a) => a.replace(/\s+/g, '').toLowerCase() === normQ)
+    );
+    const directStation =
+      exactStation ??
+      (stationSuggestions.length === 1 && passSuggestions.length === 0
+        ? stationSuggestions[0].station
+        : undefined);
+
+    if (directStation) {
+      setInputValue(directStation.name);
+      onSetPanelContext({ kind: 'station', stationId: directStation.id });
+      onSetMapPassIds([]);
+      return;
+    }
+
+    setInputValue(q);
+
+    const matched = ALL_PASSES.filter((p) => matchesSearch(p, q)).sort(
+      (a, b) => b.popularity - a.popularity
+    );
+    onSetPanelContext({ kind: 'search', query: q });
+    if (matched.length > 0) {
+      const preferred =
+        matched.find((p) => !p.regions.includes('nationwide')) ?? matched[0];
+      onSetMapPassIds([preferred.id]);
+    } else {
+      onSetMapPassIds([]);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'ArrowDown' && flatActions.length > 0) {
+      e.preventDefault();
+      setIsFocused(true);
+      setActiveIdx((i) => (i + 1) % flatActions.length);
+      return;
+    }
+    if (e.key === 'ArrowUp' && flatActions.length > 0) {
+      e.preventDefault();
+      setIsFocused(true);
+      setActiveIdx((i) => (i <= 0 ? flatActions.length - 1 : i - 1));
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (activeIdx >= 0 && flatActions[activeIdx]) {
+        const chosen = flatActions[activeIdx];
+        if (chosen.type === 'station') {
+          setInputValue(chosen.station.name);
+          handleSelectStation(chosen.station);
+        } else if (chosen.type === 'pass') {
+          setIsFocused(false);
+          onSetMapPassIds([chosen.pass.id]);
+          onSetPanelContext({
+            kind: 'passes',
+            title: chosen.pass.name,
+            passIds: [chosen.pass.id],
+          });
+        } else {
+          handleCommitSearch(chosen.term);
+        }
+      } else {
+        handleCommitSearch(inputValue);
+      }
+    }
+  };
+
+  // Compute popped panel data
+  const panelData = useMemo(() => {
+    if (panelContext.kind === 'none') return null;
+
+    if (panelContext.kind === 'station') {
+      const station = STATION_BY_ID[panelContext.stationId];
+      if (!station) return null;
+      const hits = getPassesCoveringStation(station.id);
+      return {
+        title: station.name,
+        subtitle: `${station.jaName} · 共 ${hits.length} 款通票可到达`,
+        isAirport: Boolean(station.isAirport),
+        spotType: station.spotType,
+        badgeText: '点击通票在地图画线',
+        items: hits.map((h) => ({
+          pass: h.pass,
+          access: h.access,
+        })),
+      };
+    }
+
+    if (panelContext.kind === 'search') {
+      const matched = ALL_PASSES.filter((p) =>
+        matchesSearch(p, panelContext.query)
+      ).sort((a, b) => b.popularity - a.popularity);
+      return {
+        title: `搜索“${panelContext.query}”`,
+        subtitle: `共匹配 ${matched.length} 款相关通票`,
+        isAirport: false,
+        spotType: undefined,
+        badgeText: '点击通票在地图画线',
+        items: matched.map((p) => ({
+          pass: p,
+          access:
+            p.expressPolicy === 'surcharge_needed'
+              ? ('surcharge' as const)
+              : ('included' as const),
+        })),
+      };
+    }
+
+    // kind === 'passes'
+    const passes = panelContext.passIds
+      .map((id) => PASS_BY_ID[id])
+      .filter((p): p is PassItem => Boolean(p));
+    return {
+      title: panelContext.title,
+      subtitle: `已选中 ${passes.length} 款通票并在地图高亮`,
+      isAirport: false,
+      spotType: undefined,
+      badgeText: '地图联动展示',
+      items: passes.map((p) => ({
+        pass: p,
+        access:
+          p.expressPolicy === 'surcharge_needed'
+            ? ('surcharge' as const)
+            : ('included' as const),
+      })),
+    };
+  }, [panelContext]);
+
+  const overlaidPasses = mapPassIds
+    .map((id) => PASS_BY_ID[id])
+    .filter((p): p is PassItem => Boolean(p));
+
+  const selectedStationId =
+    panelContext.kind === 'station' ? panelContext.stationId : null;
+
+  const isPanelOpen = panelData !== null;
+
+  return (
+    <div className="relative h-[calc(100vh-56px)] min-h-[560px] w-full overflow-hidden bg-[#EBF0F4]">
+      {/* Full-Bleed Interactive Map */}
+      <JapanPassMap
+        selectedPassIds={mapPassIds}
+        activeRegion={activeRegion}
+        selectedStationId={selectedStationId}
+        focusStationId={selectedStationId}
+        onStationSelect={handleSelectStation}
+        hideBottomHint
+        legendPosition="bottom-left"
+        controlsShiftLeft={isPanelOpen}
+        className="h-full w-full"
+      />
+
+      {/* Floating Top-Left / Center Search Overlay */}
+      <div
+        ref={searchBoxRef}
+        className={`pointer-events-none absolute left-3 right-3 top-3 z-20 transition-all duration-300 sm:left-4 sm:top-4 ${
+          isPanelOpen ? 'lg:right-[416px]' : 'lg:right-4'
+        }`}
+      >
+        <div className="pointer-events-auto mx-auto max-w-xl">
+          {/* Spotlight Search Bar */}
+          <div
+            onClick={() => inputRef.current?.focus()}
+            className={`flex cursor-text items-center gap-2 rounded-2xl border bg-white/96 px-3.5 py-2 shadow-[0_10px_32px_-10px_rgba(28,25,23,0.22)] backdrop-blur-md transition-all ${
+              isFocused
+                ? 'border-[#1B365D] ring-4 ring-[#1B365D]/12'
+                : 'border-[#E7E5E0] hover:border-[#1B365D]/45'
+            }`}
+          >
+            <Search className="h-4 w-4 shrink-0 text-[#1B365D]" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={inputValue}
+              onFocus={() => {
+                if (Date.now() - lastCommitAtRef.current < 350) return;
+                setIsFocused(true);
+              }}
+              onClick={() => setIsFocused(true)}
+              onChange={(e) => {
+                setInputValue(e.target.value);
+                setIsFocused(true);
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={`搜 ${MAP_STATIONS.length} 个日本景区、寺社、温泉、车站或通票… 如 清水寺、迪士尼、上高地、筑地`}
+              className="w-full min-w-0 bg-transparent py-1 text-sm text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none"
+            />
+
+            {inputValue && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInputValue('');
+                }}
+                aria-label="清空输入"
+                className="rounded-full p-1 text-[#A8A29E] transition hover:bg-[#F5F3EF] hover:text-[#1C1917]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+
+            {inputValue.trim() ? (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCommitSearch(inputValue);
+                }}
+                className="shrink-0 rounded-xl bg-[#1B365D] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#142847]"
+              >
+                搜索
+              </motion.button>
+            ) : (
+              <kbd className="hidden shrink-0 rounded-md border border-[#E7E5E0] bg-[#FAF9F6] px-2 py-0.5 font-mono text-[11px] font-medium text-[#A8A29E] sm:inline-block">
+                /
+              </kbd>
+            )}
+          </div>
+
+          {/* Autocomplete Dropdown (only while focused) */}
+          <AnimatePresence>
+            {isFocused && (
+              <motion.div
+                initial={{ opacity: 0, y: 6, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.99 }}
+                transition={{ duration: 0.14 }}
+                className="mt-2 overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md"
+              >
+                {inputValue.trim() ? (
+                  <div className="max-h-[60vh] overflow-y-auto p-2">
+                    {/* Commit full search */}
+                    <button
+                      type="button"
+                      onMouseEnter={() => setActiveIdx(0)}
+                      onClick={() => handleCommitSearch(inputValue)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm transition ${
+                        activeIdx === 0
+                          ? 'bg-[#1B365D]/[0.09]'
+                          : 'hover:bg-[#FAF9F6]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 text-[#44403C]">
+                        <Search className="h-3.5 w-3.5 text-[#1B365D]" />
+                        搜索并弹出与「
+                        <strong className="font-bold text-[#1C1917]">
+                          {inputValue.trim()}
+                        </strong>
+                        」相关的通票
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#1B365D]">
+                        回车确认
+                      </span>
+                    </button>
+
+                    {/* Matching Map Stations / Places */}
+                    {stationSuggestions.length > 0 && (
+                      <div className="mt-1.5 border-t border-[#F1EFEA] pt-1.5">
+                        <div className="px-3 pb-1 text-[10px] font-semibold text-[#78716C]">
+                          地图地点联想（点选定位并弹出可用通票）
+                        </div>
+                        {stationSuggestions.map(({ station: st, matchedAlias }, idx) => {
+                          const actionIdx = 1 + idx;
+                          const hitsCount = getPassesCoveringStation(
+                            st.id
+                          ).length;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onMouseEnter={() => setActiveIdx(actionIdx)}
+                              onClick={() => {
+                                setInputValue(st.name);
+                                handleSelectStation(st);
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition ${
+                                activeIdx === actionIdx
+                                  ? 'bg-[#1B365D]/[0.08]'
+                                  : 'hover:bg-[#FAF9F6]'
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                {st.isAirport ? (
+                                  <Plane className="h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
+                                ) : (
+                                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#1B365D]" />
+                                )}
+                                <span className="truncate text-sm font-semibold text-[#1C1917]">
+                                  <HighlightText
+                                    text={st.name}
+                                    query={inputValue}
+                                  />
+                                </span>
+                                {st.spotType && (
+                                  <span
+                                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${SPOT_BADGE_META[st.spotType].className}`}
+                                  >
+                                    {SPOT_BADGE_META[st.spotType].label}
+                                  </span>
+                                )}
+                                {matchedAlias && (
+                                  <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    {matchedAlias}
+                                  </span>
+                                )}
+                                <span className="truncate text-[11px] text-[#A8A29E]">
+                                  {st.jaName}
+                                </span>
+                              </div>
+                              <span className="shrink-0 text-xs font-semibold text-[#1B365D]">
+                                {hitsCount} 款通票
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Matching Passes */}
+                    {passSuggestions.length > 0 && (
+                      <div className="mt-1.5 border-t border-[#F1EFEA] pt-1.5">
+                        <div className="px-3 pb-1 text-[10px] font-semibold text-[#78716C]">
+                          直达通票线路（点选在地图画出覆盖范围）
+                        </div>
+                        {passSuggestions.map((p, idx) => {
+                          const actionIdx =
+                            1 + stationSuggestions.length + idx;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onMouseEnter={() => setActiveIdx(actionIdx)}
+                              onClick={() => {
+                                setIsFocused(false);
+                                onSetMapPassIds([p.id]);
+                                onSetPanelContext({
+                                  kind: 'passes',
+                                  title: p.name,
+                                  passIds: [p.id],
+                                });
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition ${
+                                activeIdx === actionIdx
+                                  ? 'bg-[#1B365D]/[0.08]'
+                                  : 'hover:bg-[#FAF9F6]'
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: p.brandColor }}
+                                />
+                                <span className="truncate text-sm font-semibold text-[#1C1917]">
+                                  <HighlightText
+                                    text={p.name}
+                                    query={inputValue}
+                                  />
+                                </span>
+                              </div>
+                              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[#1B365D]">
+                                {formatJpy(getMinAdultPrice(p))}起
+                                <ChevronRight className="h-3.5 w-3.5 text-[#A8A29E]" />
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3">
+                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[#78716C]">
+                      <Sparkles className="h-3.5 w-3.5 text-[#C9402C]" />
+                      热门目的地一键定位（点击即弹出可用通票）
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_PLACES.map((pl) => {
+                        const st = STATION_BY_ID[pl.stationId];
+                        if (!st) return null;
+                        return (
+                          <button
+                            key={pl.stationId}
+                            type="button"
+                            onClick={() => handleSelectStation(st)}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] px-3 py-1 text-xs font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:bg-[#1B365D] hover:text-white"
+                          >
+                            <MapPin className="h-3 w-3" />
+                            {pl.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Compact Region Jump Pills right under search bar */}
+          <div className="no-scrollbar mt-2 flex items-center justify-start gap-1.5 overflow-x-auto pb-0.5 sm:justify-center">
+            {REGION_JUMP_CHIPS.map((chip) => {
+              const active =
+                activeRegion === chip.region &&
+                mapPassIds.length === 0 &&
+                !selectedStationId;
+              return (
+                <button
+                  key={chip.region}
+                  type="button"
+                  onClick={() => {
+                    setActiveRegion(chip.region);
+                    onSetMapPassIds([]);
+                    onSetPanelContext({ kind: 'none' });
+                  }}
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold shadow-sm backdrop-blur-md transition ${
+                    active
+                      ? 'bg-[#1B365D] text-white'
+                      : 'border border-[#E7E5E0]/90 bg-white/92 text-[#44403C] hover:border-[#1B365D]/40 hover:bg-white hover:text-[#1B365D]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Gentle Onboarding Prompt (only visible before user clicks a place or searches) */}
+      <AnimatePresence>
+        {!isPanelOpen && mapPassIds.length === 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 10 }}
+            transition={{ duration: 0.22 }}
+            className="pointer-events-none absolute bottom-14 left-2.5 right-[60px] z-10 sm:bottom-12 sm:left-1/2 sm:right-auto sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2"
+          >
+            <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-[#E7E5E0] bg-white/95 px-4 py-2.5 shadow-lg backdrop-blur-md">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#44403C]">
+                <Compass className="h-4 w-4 shrink-0 text-[#1B365D]" />
+                <span>
+                  点击或放大地图探索 <strong className="text-[#1C1917]">{MAP_STATIONS.length} 个日本车站/景点</strong>，即刻弹出可用通票
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onGoToAllPasses}
+                className="shrink-0 text-xs font-bold text-[#1B365D] hover:underline"
+              >
+                全部 77 款 →
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Pop-Out Matching Passes Panel (Desktop: Right Floating Sheet; Mobile: Bottom Sheet) */}
+      <AnimatePresence>
+        {isPanelOpen && panelData && (
+          <motion.aside
+            initial={{ opacity: 0, x: 40, y: 0 }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            exit={{ opacity: 0, x: 40, y: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+            className="absolute bottom-3 left-3 right-3 z-30 flex max-h-[54vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[392px]"
+          >
+            {/* Panel Header */}
+            <div className="flex items-start justify-between gap-2 border-b border-[#E7E5E0] bg-[#FAF9F6] px-4 py-3.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  {panelData.isAirport ? (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[#C9402C] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <Plane className="h-2.5 w-2.5" />
+                      机场
+                    </span>
+                  ) : panelData.spotType ? (
+                    <span
+                      className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-bold ${SPOT_BADGE_META[panelData.spotType].className}`}
+                    >
+                      {SPOT_BADGE_META[panelData.spotType].label}
+                    </span>
+                  ) : (
+                    <MapPin className="h-4 w-4 shrink-0 text-[#1B365D]" />
+                  )}
+                  <h2 className="truncate text-[15px] font-extrabold text-[#1C1917]">
+                    {panelData.title}
+                  </h2>
+                </div>
+                <p className="mt-0.5 text-xs text-[#78716C]">
+                  {panelData.subtitle}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setInputValue('');
+                  setIsFocused(false);
+                  onSetPanelContext({ kind: 'none' });
+                  onSetMapPassIds([]);
+                }}
+                aria-label="关闭通票面板"
+                title="关闭面板并清空当前线路"
+                className="rounded-full border border-[#E7E5E0] bg-white p-1.5 text-[#57534E] transition hover:border-[#1C1917]/30 hover:text-[#1C1917]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Active Drawn Pass Chips Bar */}
+            {overlaidPasses.length > 0 && (
+              <div className="border-b border-[#F1EFEA] bg-white px-4 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B365D]">
+                    <Layers className="h-3.5 w-3.5" />
+                    地图已画线（{overlaidPasses.length}/4）
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {overlaidPasses.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => onComparePasses(mapPassIds)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#1B365D] px-2.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-[#142847]"
+                      >
+                        <Scale className="h-3 w-3" />
+                        对比价目
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onSetMapPassIds([])}
+                      className="text-[11px] font-medium text-[#78716C] hover:text-[#C9402C]"
+                    >
+                      清线
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {overlaidPasses.map((p) => (
+                    <span
+                      key={p.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#FAF9F6] px-2 py-0.5 text-[11px] font-semibold text-[#1C1917] ring-1 ring-inset ring-[#E7E5E0]"
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: p.brandColor }}
+                      />
+                      <span className="max-w-[125px] truncate">{p.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => onToggleMapPass(p.id)}
+                        aria-label={`取消画出 ${p.name}`}
+                        className="text-[#A8A29E] hover:text-[#C9402C]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Matching Passes List */}
+            <div className="flex-1 divide-y divide-[#F5F3EF] overflow-y-auto p-2.5">
+              {panelData.items.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#A8A29E]">
+                  暂未找到匹配的通票，可尝试换个城市或前往「全部通票」浏览。
+                </div>
+              ) : (
+                panelData.items.map(({ pass, access }) => {
+                  const isOnMap = mapPassIds.includes(pass.id);
+                  const isSolo = isOnMap && mapPassIds.length === 1;
+                  const minPrice = getMinAdultPrice(pass);
+
+                  return (
+                    <div
+                      key={pass.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() =>
+                        onSetMapPassIds(isSolo ? [] : [pass.id])
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSetMapPassIds(isSolo ? [] : [pass.id]);
+                        }
+                      }}
+                      className={`group flex cursor-pointer items-start justify-between gap-2.5 rounded-xl p-2.5 transition-all ${
+                        isOnMap
+                          ? 'bg-[#1B365D]/[0.07] ring-1 ring-inset ring-[#1B365D]/20'
+                          : 'hover:bg-[#FAF9F6]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <span
+                          className="mt-1 h-9 w-1 shrink-0 rounded-full"
+                          style={{ backgroundColor: pass.brandColor }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="shrink-0 whitespace-nowrap font-mono text-[10px] font-bold text-[#A8A29E]">
+                              {pass.code}
+                            </span>
+                            <span className="truncate text-[13px] font-bold text-[#1C1917] group-hover:text-[#1B365D]">
+                              {pass.name}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#78716C]">
+                            <span className="font-extrabold text-[#1C1917]">
+                              {currency === 'JPY'
+                                ? formatJpy(minPrice)
+                                : formatCny(minPrice, cnyRate)}
+                              {pass.variants.length > 1 ? '起' : ''}
+                            </span>
+                            <span>
+                              {pass.validitySummary.replace(/（.*?）/g, '')}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-semibold ${
+                                access === 'included'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-amber-50 text-amber-800'
+                              }`}
+                            >
+                              {access === 'included'
+                                ? '全包可用'
+                                : access === 'surcharge'
+                                  ? '特急需补券'
+                                  : '部分需追加券'}
+                            </span>
+                            <span className="truncate text-[#A8A29E]">
+                              {EXPRESS_POLICY_LABELS[pass.expressPolicy]}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        className="flex shrink-0 flex-col items-end gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onToggleMapPass(pass.id)}
+                          title={isOnMap ? '取消地图画线' : '叠加画出该通票线路'}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                            isOnMap
+                              ? 'bg-[#1B365D] text-white hover:bg-[#142847]'
+                              : 'border border-[#E7E5E0] bg-white text-[#57534E] hover:border-[#1B365D] hover:text-[#1B365D]'
+                          }`}
+                        >
+                          {isOnMap ? (
+                            <>
+                              <Check className="h-3 w-3" />
+                              已画线
+                            </>
+                          ) : (
+                            <>
+                              <Layers className="h-3 w-3" />
+                              画线叠加
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onInspectPass(pass)}
+                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#78716C] transition hover:text-[#1B365D]"
+                        >
+                          看详情
+                          <ArrowUpRight className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Footer Link to Tab B */}
+            <div className="flex items-center justify-between border-t border-[#F1EFEA] bg-[#FAF9F6] px-4 py-2.5 text-[11px]">
+              <span className="text-[#78716C]">点击通票可单独画线，点「画线叠加」多券对比</span>
+              <button
+                type="button"
+                onClick={onGoToAllPasses}
+                className="shrink-0 font-bold text-[#1B365D] hover:underline"
+              >
+                全部通票 →
+              </button>
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --surface-canvas: #faf9f6;
+    --surface-card: #ffffff;
+    --ink-primary: #1c1917;
+    --ink-secondary: #57534e;
+    --ink-muted: #78716c;
+    --accent-indigo: #1b365d;
+    --accent-vermilion: #c9402c;
+    --border-warm: #e7e5e0;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+      "Hiragino Kaku Gothic ProN", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-feature-settings: "tnum" on, "lnum" on;
+  }
+
+  /* Restore tactile pointer cursors removed by Tailwind v4 preflight */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary,
+  a[href] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"],
+  select:disabled {
+    cursor: not-allowed;
+  }
+
+  /* Crisp keyboard focus rings */
+  :focus-visible {
+    outline: 2px solid rgba(27, 54, 93, 0.55);
+    outline-offset: 2px;
+  }
+}
+
+/* Subtle Japanese dot-grid paper texture for the editorial hero */
+.washi-grid {
+  background-color: #faf9f6;
+  background-image: radial-gradient(rgba(27, 54, 93, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Hide scrollbars on horizontal rails while preserving scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Refined scrollbar for drawers and tables */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d6d3cd;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a8a29e;
+}
