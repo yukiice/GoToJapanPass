@@ -281,6 +281,12 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'minami-otaru',
       'otaru',
     ],
+    waypoints: {
+      'mori-hokkaido->oshamambe': [[140.422, 42.265], [140.285, 42.365]],
+      'oshamambe->toya': [[140.535, 42.548]],
+      'toya->muroran': [[140.825, 42.455]],
+      'teine->asari': [[141.158, 43.162]],
+    },
   },
   {
     id: 'jr-hokkaido-noboribetsu',
@@ -480,7 +486,9 @@ export const MAP_CORRIDORS: MapCorridor[] = [
     mode: 'jr',
     stationIds: ['chiba', 'kisarazu', 'kimitsu', 'tateyama-chiba', 'kamogawa', 'chiba'],
     waypoints: {
-      'kamogawa->chiba': [[140.31, 35.35]],
+      'kimitsu->tateyama-chiba': [[139.835, 35.165]],
+      'tateyama-chiba->kamogawa': [[139.965, 34.962]],
+      'kamogawa->chiba': [[140.31, 35.35], [140.365, 35.535]],
     },
   },
   {
@@ -573,6 +581,12 @@ export const MAP_CORRIDORS: MapCorridor[] = [
     operator: '伊豆急行',
     mode: 'private',
     stationIds: ['ito', 'jogasaki-kaigan', 'izu-kogen', 'atagawa', 'kawazu', 'shimoda'],
+    waypoints: {
+      'ito->jogasaki-kaigan': [[139.132, 34.938]],
+      'izu-kogen->atagawa': [[139.092, 34.842]],
+      'atagawa->kawazu': [[139.042, 34.775]],
+      'kawazu->shimoda': [[138.982, 34.706]],
+    },
   },
   {
     id: 'private-fujikyu',
@@ -727,17 +741,35 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'private-hakone-loop',
-    name: '箱根 8 大交通全景点环线（箱根汤本—雕刻之森—强罗—早云山—大涌谷—仙石原—桃源台—箱根町港—元箱根神社）',
-    operator: '箱根登山/小田急',
+    name: '箱根登山电车 / 缆车 & 芦之湖海贼船环线（箱根汤本—雕刻之森—强罗—早云山—大涌谷—仙石原—桃源台—箱根町港—元箱根神社）',
+    operator: '箱根登山铁道',
     mode: 'ropeway',
     stationIds: ['hakone-yumoto', 'chokoku-no-mori', 'gora', 'sounzan', 'owakudani', 'sengokuhara', 'ashinoko', 'hakone-machi', 'moto-hakone', 'hakone-yumoto'],
+    waypoints: {
+      'owakudani->sengokuhara': [[139.011, 35.245]],
+      'moto-hakone->hakone-yumoto': [[139.062, 35.209], [139.085, 35.222]],
+    },
   },
   {
     id: 'bus-hakone-fuji',
-    name: '箱根—御殿场奥特莱斯—山中湖—忍野八海—河口湖—大石公园—西湖合掌村周游巴士',
-    operator: '小田急 / 富士急',
+    name: '箱根登山巴士（元箱根—芦之湖—仙石原—御殿场奥特莱斯—御殿场）',
+    operator: '小田急箱根高速巴士',
     mode: 'bus',
-    stationIds: ['moto-hakone', 'ashinoko', 'sengokuhara', 'gotemba-outlet', 'gotemba', 'yamanakako', 'oshino-hakkai', 'kawaguchiko', 'oishi-park', 'saiko-iyashi'],
+    stationIds: ['moto-hakone', 'ashinoko', 'sengokuhara', 'gotemba-outlet', 'gotemba'],
+    waypoints: {
+      'sengokuhara->gotemba-outlet': [[138.985, 35.276]],
+    },
+  },
+  {
+    id: 'bus-fujikyu-gotemba',
+    name: '富士急周游巴士（御殿场—御殿场奥特莱斯—山中湖—忍野八海—河口湖—大石公园—西湖合掌村）',
+    operator: '富士急巴士',
+    mode: 'bus',
+    stationIds: ['gotemba', 'gotemba-outlet', 'yamanakako', 'oshino-hakkai', 'kawaguchiko', 'oishi-park', 'saiko-iyashi'],
+    waypoints: {
+      'gotemba-outlet->yamanakako': [[138.902, 35.365]],
+      'oishi-park->saiko-iyashi': [[138.702, 35.518]],
+    },
   },
   {
     id: 'private-enoden',
@@ -763,7 +795,7 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   {
     id: 'private-yagan-yunishigawa',
     name: '野岩铁道（鬼怒川温泉—汤西川温泉）',
-    operator: '野岩铁道 / 东武',
+    operator: '野岩铁道',
     mode: 'private',
     stationIds: ['kinugawa', 'yunishigawa'],
   },
@@ -869,17 +901,41 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'jrc-takayama',
-    name: 'JR 高山本线特急飞驒（名古屋—岐阜—美浓太田—下吕温泉—高山—飞驒古川—富山）',
-    operator: 'JR 东海 / 西日本',
+    name: 'JR 高山本线（名古屋—岐阜—美浓太田—下吕温泉—高山—飞驒古川）',
+    operator: 'JR 东海',
     mode: 'jr',
-    stationIds: ['nagoya', 'gifu', 'mino-ota', 'gero', 'takayama', 'hida-furukawa', 'toyama'],
+    stationIds: ['nagoya', 'gifu', 'mino-ota', 'gero', 'takayama', 'hida-furukawa'],
+    waypoints: {
+      'mino-ota->gero': [[137.136, 35.612]],
+      'gero->takayama': [[137.232, 35.965]],
+    },
+  },
+  {
+    id: 'jrw-takayama-north',
+    name: 'JR 高山本线北段（飞驒古川—猪谷—富山）',
+    operator: 'JR 西日本',
+    mode: 'jr',
+    stationIds: ['hida-furukawa', 'toyama'],
+    waypoints: {
+      'hida-furukawa->toyama': [[137.245, 36.462]],
+    },
   },
   {
     id: 'jrc-chuo-west',
-    name: 'JR 中央西线特急信浓（名古屋—中津川马笼宿—南木曾妻笼宿—木曾福岛—奈良井宿—盐尻—松本—信浓大町）',
-    operator: 'JR 东海 / 东日本',
+    name: 'JR 中央西线特急信浓（名古屋—中津川马笼宿—南木曾妻笼宿—木曾福岛—奈良井宿—盐尻）',
+    operator: 'JR 东海',
     mode: 'jr',
-    stationIds: ['nagoya', 'nakatsugawa', 'nagiso-tsumago', 'kiso-fukushima', 'narai', 'shiojiri', 'matsumoto', 'shinano-omachi'],
+    stationIds: ['nagoya', 'nakatsugawa', 'nagiso-tsumago', 'kiso-fukushima', 'narai', 'shiojiri'],
+    waypoints: {
+      'nakatsugawa->nagiso-tsumago': [[137.562, 35.534]],
+    },
+  },
+  {
+    id: 'jre-shinonoi-oito',
+    name: 'JR 篠之井线 / 大糸线（盐尻—松本—信浓大町）',
+    operator: 'JR 东日本',
+    mode: 'jr',
+    stationIds: ['shiojiri', 'matsumoto', 'shinano-omachi'],
   },
   {
     id: 'ropeway-alpine',
@@ -890,29 +946,46 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'bus-shirakawago',
-    name: '白川乡·五箇山高速巴士（高山—白川乡合掌村—五箇山—金泽）',
-    operator: '浓飞 / 北铁巴士',
+    name: '浓飞巴士白川乡线（高山—白川乡合掌村—五箇山）',
+    operator: '浓飞巴士',
     mode: 'bus',
-    stationIds: ['takayama', 'shirakawago', 'gokayama', 'kanazawa'],
+    stationIds: ['takayama', 'shirakawago', 'gokayama'],
+  },
+  {
+    id: 'bus-hokutetsu-shirakawago',
+    name: '北陆铁道高速巴士（五箇山—白川乡—金泽）',
+    operator: '北陆铁道巴士',
+    mode: 'bus',
+    stationIds: ['gokayama', 'kanazawa'],
+    waypoints: {
+      'gokayama->kanazawa': [[136.785, 36.462]],
+    },
   },
   {
     id: 'bus-hirayu-shinhotaka',
-    name: '奥飞驒·上高地巴士线（高山—平汤温泉—新穗高双层缆车 / 上高地河童桥—松本）',
-    operator: '浓飞 / 阿尔卑斯巴士',
+    name: '浓飞奥飞驒巴士（高山—平汤温泉—新穗高双层缆车）',
+    operator: '浓飞巴士',
     mode: 'bus',
-    stationIds: ['takayama', 'hirayu-onsen', 'shinhotaka-ropeway', 'hirayu-onsen', 'kamikochi', 'matsumoto'],
+    stationIds: ['takayama', 'hirayu-onsen', 'shinhotaka-ropeway'],
+  },
+  {
+    id: 'bus-alpico-kamikochi',
+    name: '阿尔卑斯交通上高地线（平汤温泉—上高地河童桥—松本）',
+    operator: '阿尔卑斯交通巴士',
+    mode: 'bus',
+    stationIds: ['hirayu-onsen', 'kamikochi', 'matsumoto'],
   },
   {
     id: 'bus-shoryudo-nagoya',
     name: '升龙道高速巴士（中部机场—名古屋—郡上八幡—下吕—高山）',
-    operator: '名铁巴士等',
+    operator: '名铁巴士',
     mode: 'bus',
     stationIds: ['ngo', 'nagoya', 'gujo-hachiman', 'gero', 'takayama'],
   },
   {
     id: 'jrc-ise-kumano',
-    name: 'JR 纪势本线环纪伊半岛（名古屋—桑名—津—松阪—伊势神宫—二见浦夫妇岩—鸟羽 / 尾鹫—熊野市—新宫—那智—纪伊胜浦—串本—白滨—和歌山）',
-    operator: 'JR 东海 / 西日本',
+    name: 'JR 纪势本线东段（名古屋—桑名—津—松阪—伊势神宫—二见浦夫妇岩—鸟羽 / 尾鹫—熊野市—新宫）',
+    operator: 'JR 东海',
     mode: 'jr',
     stationIds: [
       'nagoya',
@@ -927,12 +1000,21 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'owase',
       'kumanoshi',
       'shingu',
-      'nachi',
-      'kii-katsuura',
-      'kushimoto',
-      'shirahama',
-      'wakayama',
     ],
+    waypoints: {
+      'matsusaka->owase': [[136.425, 34.258]],
+    },
+  },
+  {
+    id: 'jrw-kinokuni-west',
+    name: 'JR 纪势本线西段·纪之国线（新宫—那智—纪伊胜浦—串本—白滨—和歌山）',
+    operator: 'JR 西日本',
+    mode: 'jr',
+    stationIds: ['shingu', 'nachi', 'kii-katsuura', 'kushimoto', 'shirahama', 'wakayama'],
+    waypoints: {
+      'kushimoto->shirahama': [[135.565, 33.545]],
+      'shirahama->wakayama': [[135.145, 33.862], [135.118, 34.055]],
+    },
   },
   {
     id: 'jrc-tokaido-shizuoka',
@@ -950,10 +1032,10 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'jrc-gotemba-line',
-    name: 'JR 御殿场线 & 富士急巴士（三岛—御殿场—御殿场奥特莱斯—山中湖—忍野八海—河口湖）',
-    operator: 'JR 东海 / 富士急',
-    mode: 'bus',
-    stationIds: ['mishima', 'gotemba', 'gotemba-outlet', 'yamanakako', 'oshino-hakkai', 'kawaguchiko'],
+    name: 'JR 御殿场线（三岛—御殿场—御殿场奥特莱斯）',
+    operator: 'JR 东海',
+    mode: 'jr',
+    stationIds: ['mishima', 'gotemba', 'gotemba-outlet'],
   },
   {
     id: 'private-izuhakone',
@@ -1056,17 +1138,33 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'jrw-kinosaki-tango',
-    name: 'JR 山阴/丹后铁道（京都—龟冈—福知山—西舞鹤—天桥立 / 竹田天空之城—城崎温泉—鸟取）',
-    operator: 'JR 西日本 / 丹后铁道',
+    name: 'JR 山阴本线北近畿段（京都—龟冈—福知山—竹田天空之城—城崎温泉—鸟取）',
+    operator: 'JR 西日本',
     mode: 'jr',
-    stationIds: ['kyoto', 'kameoka', 'fukuchiyama', 'maizuru', 'amanohashidate', 'fukuchiyama', 'takeda-castle', 'kinosaki', 'tottori'],
+    stationIds: ['kyoto', 'kameoka', 'fukuchiyama', 'takeda-castle', 'kinosaki', 'tottori'],
+    waypoints: {
+      'kinosaki->tottori': [[134.558, 35.612]],
+    },
+  },
+  {
+    id: 'private-tango-rail',
+    name: '京都丹后铁道（福知山—西舞鹤—天桥立）',
+    operator: '京都丹后铁道',
+    mode: 'private',
+    stationIds: ['fukuchiyama', 'maizuru', 'amanohashidate'],
+    waypoints: {
+      'maizuru->amanohashidate': [[135.242, 35.535]],
+    },
   },
   {
     id: 'jrw-chizu',
-    name: '智头急行超级白兔（姬路—鸟取）',
-    operator: '智头急行 / JR 西日本',
-    mode: 'jr',
+    name: '智头急行线超级白兔号（姬路—智头—鸟取）',
+    operator: '智头急行',
+    mode: 'private',
     stationIds: ['himeji', 'tottori'],
+    waypoints: {
+      'himeji->tottori': [[134.342, 35.125]],
+    },
   },
   {
     id: 'private-kintetsu-kansai',
@@ -1140,8 +1238,8 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'private-arima-rokko',
-    name: '有马·六甲登山缆车环线（神户三宫—新神户布引香草园—六甲山展望台—有马温泉）',
-    operator: '神户电铁 / 六甲缆车',
+    name: '六甲登山缆车 & 六甲有马空中缆车（神户三宫—新神户布引香草园—六甲山展望台—有马温泉）',
+    operator: '神户电铁',
     mode: 'ropeway',
     stationIds: ['kobe', 'shin-kobe', 'rokko-garden', 'arima'],
   },
@@ -1224,6 +1322,11 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'kottoi-tsunoshima',
       'shimonoseki',
     ],
+    waypoints: {
+      'odashi-iwami->masuda': [[132.165, 34.985]],
+      'masuda->hagi': [[131.595, 34.622]],
+      'kottoi-tsunoshima->shimonoseki': [[130.892, 34.175]],
+    },
   },
   {
     id: 'jrw-hakubi',
@@ -1265,10 +1368,20 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'ferry-miyajima',
-    name: 'JR 宫岛渡轮 / 广岛电铁（广岛—原爆圆顶馆—宫岛口—宫岛严岛神社）',
-    operator: 'JR 西日本 / 广岛电铁',
+    name: 'JR 西日本宫岛渡轮（宫岛口—宫岛严岛神社）',
+    operator: 'JR 西日本',
     mode: 'ferry',
-    stationIds: ['hiroshima', 'hiroshima-peace', 'miyajimaguchi', 'miyajima'],
+    stationIds: ['miyajimaguchi', 'miyajima'],
+    waypoints: {
+      'miyajimaguchi->miyajima': [[132.309, 34.306]],
+    },
+  },
+  {
+    id: 'tram-hiroden',
+    name: '广岛电铁宫岛线（广岛—原爆圆顶馆—宫岛口）',
+    operator: '广岛电铁',
+    mode: 'private',
+    stationIds: ['hiroshima', 'hiroshima-peace', 'miyajimaguchi'],
   },
   {
     id: 'ferry-setouchi',
@@ -1283,10 +1396,20 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'jr-seto-ohashi',
-    name: 'JR 濑户大桥线 & 宇野港线（冈山—宇野港直岛口 / 儿岛—坂出—高松）',
-    operator: 'JR 西日本 / 四国',
+    name: 'JR 宇野港线 / 濑户大桥线北段（冈山—宇野港直岛口 / 儿岛）',
+    operator: 'JR 西日本',
     mode: 'jr',
-    stationIds: ['okayama', 'uno-naoshima', 'okayama', 'kojima', 'sakaide', 'takamatsu'],
+    stationIds: ['okayama', 'uno-naoshima', 'okayama', 'kojima'],
+  },
+  {
+    id: 'jrs-seto-ohashi-south',
+    name: 'JR 濑户大桥线南段（儿岛—坂出—高松）',
+    operator: 'JR 四国',
+    mode: 'jr',
+    stationIds: ['kojima', 'sakaide', 'takamatsu'],
+    waypoints: {
+      'kojima->sakaide': [[133.822, 34.382]],
+    },
   },
   {
     id: 'jrs-shikoku-north',
@@ -1297,11 +1420,10 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'jrs-shikoku-full',
-    name: 'JR 四国全岛环线 & 5 社私铁（小豆岛—高松—栗林公园—屋岛—鸣门漩涡—德岛—阿波池田—琴平金刀比罗宫—大步危祖谷—后免—高知—洼川—中村四万十川—宇和岛—伊予大洲—下滩—松山—道后温泉—今治—观音寺—父母之滨—高松）',
-    operator: 'JR 四国 + 5 社私铁',
+    name: 'JR 四国全岛环线（高松—栗林公园—屋岛—鸣门—德岛—阿波池田—琴平—大步危—后免—高知—洼川—中村—宇和岛—伊予大洲—下滩—松山—道后温泉—今治—观音寺—父母之滨—高松）',
+    operator: 'JR 四国',
     mode: 'jr',
     stationIds: [
-      'shodoshima',
       'takamatsu',
       'ritsurin',
       'yashima',
@@ -1328,6 +1450,20 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'sakaide',
       'takamatsu',
     ],
+    waypoints: {
+      'nakamura->uwajima': [[132.682, 33.045]],
+      'shimonada->matsuyama': [[132.695, 33.765]],
+    },
+  },
+  {
+    id: 'ferry-shodoshima-shikoku',
+    name: '小豆岛渡轮（高松港—小豆岛土庄港）',
+    operator: '小豆岛渡轮',
+    mode: 'ferry',
+    stationIds: ['takamatsu', 'shodoshima'],
+    waypoints: {
+      'takamatsu->shodoshima': [[134.115, 34.432]],
+    },
   },
 
   // ==================== 九州 & 冲绳 ====================
@@ -1487,8 +1623,8 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'bus-hokkaido-scenic',
-    name: '北海道景区观光巴士网（定山溪—札幌—支笏湖 / 旭川—旭山动物园—层云峡 / 美瑛—青池 / 带广—十胜川—阿寒湖 / 知床斜里—宇登吕）',
-    operator: '北海道中央巴士 / 道北巴士',
+    name: '北海道道央/道东景区巴士网（定山溪—札幌—支笏湖 / 旭川—旭山动物园—层云峡 / 美瑛—青池 / 带广—十胜川—阿寒湖 / 知床斜里—宇登吕）',
+    operator: '北海道中央巴士',
     mode: 'bus',
     stationIds: [
       'jozankei-onsen',
@@ -1516,8 +1652,15 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   // 2. 东北地铁与核心秘境巴士/支线
   {
     id: 'subway-sendai-scenic',
-    name: '仙台市营地铁 & 秋保/松岛/藏王联络（仙台—青叶城—秋保温泉 / 仙台—松岛海岸 / 白石藏王—狐狸村 / 山形—藏王温泉）',
-    operator: '仙台市交通局 / 宫城交通',
+    name: '仙台市营地铁东西线（仙台—国际中心青叶城）',
+    operator: '仙台市交通局',
+    mode: 'subway',
+    stationIds: ['sendai', 'sendai-jo'],
+  },
+  {
+    id: 'bus-miyagi-scenic',
+    name: '宫城·山形景区观光巴士（青叶城—秋保温泉 / 仙台—松岛海岸 / 白石藏王—狐狸村 / 山形—藏王温泉）',
+    operator: '宫城交通巴士',
     mode: 'bus',
     stationIds: [
       'akiu-onsen',
@@ -1535,8 +1678,8 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'bus-tohoku-lakes',
-    name: 'JR 东北巴士 & 秘境温泉线（新青森—八甲田山—奥入濑溪流—十和田湖 / 弘前—弘前城 / 田泽湖—田泽湖畔—乳头温泉 / 角馆武家屋敷 / 大凑—恐山）',
-    operator: 'JR 巴士东北 / 羽后交通',
+    name: 'JR 东北秘境观光巴士（新青森—八甲田山—奥入濑溪流—十和田湖 / 弘前—弘前城 / 大凑—恐山）',
+    operator: 'JR 巴士东北',
     mode: 'bus',
     stationIds: [
       'hirosaki-castle',
@@ -1548,18 +1691,19 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'hachinohe',
       'ominato',
       'osorezan',
-      'tazawako',
-      'tazawa-lake-shore',
-      'nyuto-onsen',
-      'tazawako',
-      'kakunodate',
-      'kakunodate-bukeyashiki',
     ],
   },
   {
+    id: 'bus-akita-ugo',
+    name: '羽后交通巴士（田泽湖—田泽湖畔—乳头温泉乡 / 角馆武家屋敷）',
+    operator: '羽后交通巴士',
+    mode: 'bus',
+    stationIds: ['tazawako', 'tazawa-lake-shore', 'nyuto-onsen', 'tazawako', 'kakunodate', 'kakunodate-bukeyashiki'],
+  },
+  {
     id: 'rail-aizu-scenic',
-    name: '会津铁道 & 磐梯观光巴士（郡山—磐梯热海—猪苗代—五色沼 / 会津若松—东山温泉—大内宿）',
-    operator: '会津铁道 / JR 东日本',
+    name: 'JR 磐越西线景区段（郡山—磐梯热海—猪苗代—五色沼 / 会津若松—东山温泉）',
+    operator: 'JR 东日本',
     mode: 'jr',
     stationIds: [
       'koriyama',
@@ -1569,9 +1713,14 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'inawashiro',
       'aizu-wakamatsu',
       'higashiyama-onsen',
-      'aizu-wakamatsu',
-      'ouchi-juku',
     ],
+  },
+  {
+    id: 'private-aizu-rail',
+    name: '会津铁道（会津若松—汤野上温泉大内宿）',
+    operator: '会津铁道',
+    mode: 'private',
+    stationIds: ['aizu-wakamatsu', 'ouchi-juku'],
   },
   // 3. 东京都心 JR 山手线 / 中央总武线 / 地铁 / 私铁补充细分站
   {
@@ -1749,8 +1898,8 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   // 4. 名古屋地铁 & 中部北陆精细站
   {
     id: 'subway-nagoya',
-    name: '名古屋市营地铁 & Linimo / 青波线（名古屋—伏见—荣—东山公园—藤之丘—吉卜力公园 / 名古屋城—大须观音—矢场町—金山—名古屋港 / 金城埠头乐高乐园）',
-    operator: '名古屋市交通局 / 爱知高速交通',
+    name: '名古屋市营地铁（名古屋—伏见—荣—东山公园—藤之丘 / 名古屋城—大须观音—矢场町—金山—名古屋港）',
+    operator: '名古屋市交通局',
     mode: 'subway',
     stationIds: [
       'nagoya',
@@ -1758,7 +1907,6 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'sakae',
       'higashiyama-koen',
       'fujigaoka',
-      'ghibli-park',
       'sakae',
       'nagoya-castle',
       'sakae',
@@ -1767,9 +1915,14 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'fushimi-nagoya',
       'kanayama-atsuta',
       'nagoya-port',
-      'nagoya',
-      'legoland-japan',
     ],
+  },
+  {
+    id: 'private-nagoya-linimo-aonami',
+    name: '爱知高速交通 Linimo / 青波线（藤之丘—吉卜力公园 / 名古屋—金城埠头乐高乐园）',
+    operator: '爱知高速交通',
+    mode: 'private',
+    stationIds: ['fujigaoka', 'ghibli-park', 'nagoya', 'legoland-japan'],
   },
   {
     id: 'private-meitetsu-detail',
@@ -1789,8 +1942,8 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'chubu-hokuriku-scenic-detail',
-    name: '北陆 / 信州 / 伊豆 / 伊势景区细分联络（金泽兼六园/东茶屋街/近江町 · 福井永平寺/东寻坊/恐龙馆 · 冰见 · 宇奈月 · 野泽/雪猴/户隐 · 轻井泽星野 · 大室山/修善寺/三保松原/寸又峡 · 伊势内宫）',
-    operator: '北陆铁道 / 长野电铁 / 东海巴士 / 三重交通',
+    name: '北陆铁道观光联络（金泽兼六园/东茶屋街/近江町 · 福井永平寺/东寻坊/恐龙馆 · 冰见 · 宇奈月）',
+    operator: '北陆铁道巴士',
     mode: 'bus',
     stationIds: [
       'kanazawa',
@@ -1808,6 +1961,14 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'himi',
       'kurobe-unazuki',
       'unazuki-onsen',
+    ],
+  },
+  {
+    id: 'private-nagano-scenic',
+    name: '长野电铁 & 信州景区巴士（饭山—野泽温泉 / 长野—小布施—地狱谷雪猴 / 户隐 / 穗高—安昙野 / 轻井泽星野）',
+    operator: '长野电铁',
+    mode: 'bus',
+    stationIds: [
       'iiyama',
       'nozawa-onsen',
       'nagano',
@@ -1821,6 +1982,14 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'karuizawa-kyu',
       'hoshino-area',
       'naka-karuizawa',
+    ],
+  },
+  {
+    id: 'bus-tokai-izu-ise',
+    name: '东海·静冈·伊势观光巴士（大室山 / 修善寺温泉 / 三保松原 / 寸又峡梦之吊桥 / 伊势神宫内宫）',
+    operator: '东海巴士',
+    mode: 'bus',
+    stationIds: [
       'izu-kogen',
       'mt-omuro',
       'shuzenji',
@@ -1917,21 +2086,17 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'private-keihan-eizan-detail',
-    name: '京阪电铁 & 叡山电铁细分站（鞍马寺—贵船—出町柳 / 八濑—大原三千院 / 东福寺—丹波桥—中书岛—京阪宇治平等院）',
-    operator: '京阪电铁 / 叡山电铁',
+    name: '京阪电铁细分站（东福寺—丹波桥—中书岛—京阪宇治平等院）',
+    operator: '京阪电铁',
     mode: 'private',
-    stationIds: [
-      'kurama',
-      'kibune',
-      'demachiyanagi',
-      'yase-hieizan',
-      'ohara',
-      'tofukuji',
-      'tambabashi',
-      'chushojima',
-      'byodoin-uji',
-      'uji',
-    ],
+    stationIds: ['tofukuji', 'tambabashi', 'chushojima', 'byodoin-uji', 'uji'],
+  },
+  {
+    id: 'private-eizan-detail',
+    name: '叡山电铁细分站（鞍马寺—贵船—出町柳 / 八濑—大原三千院）',
+    operator: '叡山电铁',
+    mode: 'private',
+    stationIds: ['kurama', 'kibune', 'demachiyanagi', 'yase-hieizan', 'ohara'],
   },
   {
     id: 'private-hankyu-randen-detail',
@@ -1986,13 +2151,10 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'kyushu-scenic-detail',
-    name: '九州景区细分联络（西铁天神—二日市温泉 / 佐世保—九十九岛 / 谏早—岛原云仙 / 别府—地狱温泉 / 宫崎—宫崎神宫 / 鹿儿岛—樱岛渡轮）',
-    operator: '西日本铁道 / 龟之井巴士 / 樱岛渡轮',
+    name: '九州景区巴士联络（佐世保—九十九岛 / 谏早—岛原云仙 / 别府—地狱温泉 / 宫崎—宫崎神宫）',
+    operator: '龟之井巴士',
     mode: 'bus',
     stationIds: [
-      'tenjin',
-      'futsukaichi',
-      'futsukaichi-onsen',
       'sasebo',
       'kujukushima',
       'isahaya',
@@ -2001,29 +2163,61 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'beppu-jigoku',
       'miyazaki',
       'miyazaki-jingu',
-      'kagoshima',
-      'sakurajima',
     ],
   },
   {
+    id: 'private-nishitetsu-detail',
+    name: '西铁天神线细分（天神—二日市—二日市温泉）',
+    operator: '西日本铁道',
+    mode: 'private',
+    stationIds: ['tenjin', 'futsukaichi', 'futsukaichi-onsen'],
+  },
+  {
+    id: 'ferry-sakurajima',
+    name: '樱岛渡轮（鹿儿岛港—樱岛活火山展望台）',
+    operator: '樱岛渡轮',
+    mode: 'ferry',
+    stationIds: ['kagoshima', 'sakurajima'],
+    waypoints: {
+      'kagoshima->sakurajima': [[130.578, 31.595]],
+    },
+  },
+  {
+    id: 'private-ichibata-izumo',
+    name: '一畑电车（出云市—出云大社前）',
+    operator: '一畑电车',
+    mode: 'private',
+    stationIds: ['izumo', 'izumo-taisha-mae'],
+  },
+  {
     id: 'chugoku-shikoku-island-detail',
-    name: '山阴山阳 & 濑户内艺术海岛/四国景区联络（鸟取砂丘 · 出云大社前 · 仓敷美观 · 鞆之浦 · 兔子岛 · 直岛/丰岛渡轮 · 父母滨 · 丸龟 · 祖谷蔓桥 · 高知弘人市场）',
-    operator: '一畑电车 / 濑户内渡轮 / 四国交通',
+    name: '濑户内海艺术岛渡轮（宇野—直岛宫浦港—丰岛 / 忠海—大久野兔子岛）',
+    operator: '濑户内海渡轮',
     mode: 'ferry',
     stationIds: [
-      'tottori',
-      'tottori-sakyu',
-      'izumo',
-      'izumo-taisha-mae',
-      'kurashiki',
-      'kurashiki-bikan',
-      'fukuyama',
-      'tomonoura',
       'tadanoumi',
       'okunoshima',
       'uno-naoshima',
       'naoshima-miyanoura',
       'teshima',
+    ],
+    waypoints: {
+      'uno-naoshima->naoshima-miyanoura': [[133.962, 34.478]],
+      'naoshima-miyanoura->teshima': [[134.022, 34.475]],
+    },
+  },
+  {
+    id: 'bus-chugoku-shikoku-scenic',
+    name: '中国·四国景区观光巴士（鸟取砂丘 / 仓敷美观 / 鞆之浦 / 丸龟 / 父母滨 / 祖谷蔓桥 / 弘人市场）',
+    operator: '四国交通巴士',
+    mode: 'bus',
+    stationIds: [
+      'tottori',
+      'tottori-sakyu',
+      'kurashiki',
+      'kurashiki-bikan',
+      'fukuyama',
+      'tomonoura',
       'takamatsu',
       'marugame',
       'takuma-chichibu',
@@ -2037,7 +2231,7 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   {
     id: 'bus-okinawa-scenic',
     name: '冲绳观光高速巴士网（赤岭—濑长岛 / 国际通—波上宫 / 旭桥那霸巴士总站—美国村—万座毛—美丽海水族馆—古宇利岛）',
-    operator: '冲绳巴士 / 琉球巴士 / 东京巴士',
+    operator: '冲绳巴士',
     mode: 'bus',
     stationIds: [
       'akamine',
@@ -2050,6 +2244,10 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'churaumi-aquarium',
       'kouri-island',
     ],
+    waypoints: {
+      'american-village->manzamo': [[127.768, 26.432]],
+      'manzamo->churaumi-aquarium': [[127.945, 26.625]],
+    },
   },
 ];
 

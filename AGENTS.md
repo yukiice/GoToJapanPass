@@ -1,6 +1,6 @@
 # AGENTS.md
 
-GoToJapanPass 是面向日本自由行的交通通票查询、覆盖可视化与省钱算账 Web 应用。当前已覆盖 **77 款 2026 日本通票**、**762 个真实 WGS-84 车站/景区** 与 **178 条按铁路公司拆分的走廊**，支持离线 PWA、按天行程编排与滑动窗口最佳启用日优化。
+GoToJapanPass 是面向日本自由行的交通通票查询、覆盖可视化与省钱算账 Web 应用。当前已覆盖 **77 款 2026 日本通票**、**762 个真实 WGS-84 车站/景区** 与 **199 条按铁路公司拆分的走廊**，支持离线 PWA、按天行程编排与滑动窗口最佳启用日优化。
 
 - 线上地址：https://yukiice.github.io/GoToJapanPass/
 - 远端仓库：`git@github.com:yukiice/GoToJapanPass.git`（分支 `main`）
@@ -12,9 +12,10 @@ GoToJapanPass 是面向日本自由行的交通通票查询、覆盖可视化与
   - `web/src/components/`：核心 UI 组件（`HomeMapView.tsx`、`JapanPassMap.tsx`、`TripSavingsView.tsx`、`PassCard.tsx`、`PassTable.tsx`、`PassDetailDrawer.tsx`、`CompareModal.tsx`、`PrintableTripSheet.tsx`、`HighlightText.tsx`、`Toast.tsx`）
   - `web/src/data/passes-jr.ts` / `passes-kanto.ts` / `passes-kansai-others.ts`：77 款通票主数据（汇总于 `index.ts`）
   - `web/src/data/topology/stations-{north,kanto,chubu,kansai,west-south}.ts`：全国 762 站分大区坐标与别名数据
-  - `web/src/data/map-topology.ts`：178 条走廊拓扑与 `REGION_BOUNDS`
+  - `web/src/data/map-topology.ts`：199 条单运营公司走廊拓扑与 `REGION_BOUNDS`
   - `web/src/data/pass-map-coverage.ts`：通票与走廊映射（全包 / 特急补券 / 专用追加券 / 避坑排除段）
   - `web/src/data/operator-meta.ts`：日本铁路/地铁/巴士公司品牌色、归属解析与站点线路索引
+  - `web/src/data/exchange-counters.ts`：16 个核心机场与枢纽通票兑换窗口 / 护照自助机指引
   - `web/src/data/station-trip-engine.ts`：全 762 站最短路算价、耗时估算、每日节奏诊断、滑动窗口通票优化器与经典预设
   - `web/src/data/trip-planner.ts`：33 段热门干线快算模式
   - `web/src/data/booking-channels.ts`：77 款通票 2026 官方购票/指定席预约直达指引
@@ -32,6 +33,7 @@ GoToJapanPass 是面向日本自由行的交通通票查询、覆盖可视化与
 ```bash
 cd web
 pnpm dev                                # 启动本地开发服务器
+pnpm verify                             # 自动校验拓扑、覆盖、短途路由、预设行程与兑换点完整性
 pnpm build                              # 类型检查 (tsc --noEmit) + 生产构建 (base=/)
 VITE_BASE_PATH=/GoToJapanPass/ pnpm build  # 模拟 GitHub Pages 子路径构建
 pnpm preview                            # 预览生产构建产物

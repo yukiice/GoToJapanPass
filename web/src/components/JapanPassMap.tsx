@@ -41,6 +41,7 @@ import {
   getPrimaryOperatorBadge,
   getStationOperators,
   type OperatorBadge,
+  type OperatorGroup,
 } from '../data/operator-meta';
 import type { PassItem, RegionId } from '../types/pass';
 
@@ -75,6 +76,8 @@ export type MapSpotFilter =
   | 'scenic'
   | 'airport';
 
+export type MapOperatorFilter = 'all' | OperatorGroup;
+
 interface JapanPassMapProps {
   /** 当前在地图上高亮叠加的通票 ID（1~4 款；为空时展示全国骨架与可点站点） */
   selectedPassIds: string[];
@@ -82,6 +85,8 @@ interface JapanPassMapProps {
   activeRegion?: RegionId | 'all';
   /** 景区/站点类别高亮筛选图层（all = 默认 4 级缩放渐进显示） */
   spotFilter?: MapSpotFilter;
+  /** 按铁路/交通公司类型高亮全国线路骨架（JR / 私铁 / 地铁 / 观光交通） */
+  operatorFilter?: MapOperatorFilter;
   /** 外部受控的选中站点 ID（用于主页点击地图站点弹出外部 Pass 面板） */
   selectedStationId?: string | null;
   /** 点击地图站点时的回调（提供时交由外层渲染 Pass 面板，不重复渲染内置浮卡） */
@@ -115,6 +120,7 @@ export function JapanPassMap({
   selectedPassIds,
   activeRegion = 'all',
   spotFilter = 'all',
+  operatorFilter = 'all',
   selectedStationId,
   onStationSelect,
   focusStationId,
@@ -146,24 +152,34 @@ export function JapanPassMap({
     ? STATION_BY_ID[effectiveSelectedStationId] ?? null
     : null;
 
-  // 1. Build base nationwide skeleton GeoJSON (static)
+  // 1. Build base nationwide skeleton GeoJSON (reacts to operatorFilter)
   const baseNetworkGeoJson = useMemo<FeatureCollection>(() => {
     return {
       type: 'FeatureCollection',
-      features: MAP_CORRIDORS.map((corridor) => ({
-        type: 'Feature',
-        properties: {
-          corridorId: corridor.id,
-          name: corridor.name,
-          mode: corridor.mode,
-        },
-        geometry: {
-          type: 'LineString',
-          coordinates: getCorridorCoordinates(corridor),
-        },
-      })),
+      features: MAP_CORRIDORS.map((corridor) => {
+        const badge = getPrimaryOperatorBadge(corridor.operator);
+        const matchesOp =
+          operatorFilter === 'all' || badge.group === operatorFilter;
+        return {
+          type: 'Feature',
+          properties: {
+            corridorId: corridor.id,
+            name: corridor.name,
+            mode: corridor.mode,
+            operator: corridor.operator,
+            operatorGroup: badge.group,
+            operatorColor: badge.color,
+            isOpFiltered: operatorFilter !== 'all' ? 1 : 0,
+            isOpMatch: matchesOp ? 1 : 0,
+          },
+          geometry: {
+            type: 'LineString',
+            coordinates: getCorridorCoordinates(corridor),
+          },
+        };
+      }),
     };
-  }, []);
+  }, [operatorFilter]);
 
   // 2. Build active passes GeoJSON with automatic parallel offset when multiple passes share a corridor
   const { activeLinesGeoJson, excludedLinesGeoJson, activeStationSet } = useMemo(() => {
@@ -431,16 +447,44 @@ export function JapanPassMap({
         data: tripStopsGeoJson,
       });
 
-      // Layer 1: Faint national railway skeleton
+      // Layer 1: Nationwide railway skeleton (highlights authentic operator brand colors when operatorFilter is active)
       map.addLayer({
         id: 'base-network-line',
         type: 'line',
         source: 'base-network',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#B8C2CC',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 4, 1.1, 9, 2.0],
-          'line-opacity': 0.55,
+          'line-color': [
+            'case',
+            ['all', ['==', ['get', 'isOpFiltered'], 1], ['==', ['get', 'isOpMatch'], 1]],
+            ['get', 'operatorColor'],
+            '#B8C2CC',
+          ],
+          'line-width': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            4,
+            [
+              'case',
+              ['all', ['==', ['get', 'isOpFiltered'], 1], ['==', ['get', 'isOpMatch'], 1]],
+              3.0,
+              1.1,
+            ],
+            9,
+            [
+              'case',
+              ['all', ['==', ['get', 'isOpFiltered'], 1], ['==', ['get', 'isOpMatch'], 1]],
+              4.8,
+              2.0,
+            ],
+          ],
+          'line-opacity': [
+            'case',
+            ['==', ['get', 'isOpFiltered'], 1],
+            ['case', ['==', ['get', 'isOpMatch'], 1], 0.96, 0.12],
+            0.55,
+          ],
         },
       });
 
@@ -1193,10 +1237,13 @@ export function JapanPassMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 5. Update GeoJSON sources reactively when selection changes
+  // 5. Update GeoJSON sources reactively when selection or operator filter changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    (map.getSource('base-network') as maplibregl.GeoJSONSource | undefined)?.setData(
+      baseNetworkGeoJson
+    );
     (map.getSource('active-lines') as maplibregl.GeoJSONSource | undefined)?.setData(
       activeLinesGeoJson
     );
@@ -1214,6 +1261,7 @@ export function JapanPassMap({
     );
   }, [
     mapReady,
+    baseNetworkGeoJson,
     activeLinesGeoJson,
     excludedLinesGeoJson,
     stationsGeoJson,

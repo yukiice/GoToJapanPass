@@ -38,6 +38,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify topology, coverage, routing, and data integrity
+        run: pnpm verify
+
       - name: Build production bundle for GitHub Pages
         env:
           VITE_BASE_PATH: /GoToJapanPass/

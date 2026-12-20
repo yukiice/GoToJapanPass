@@ -39,6 +39,7 @@ import {
   LEG_BY_ID,
   TRIP_LEGS_CATALOG,
   TRIP_TEMPLATES,
+  convertClassicLegsToStops,
   evaluateTripSavings,
   type SelectedTripLeg,
 } from '../data/trip-planner';
@@ -401,8 +402,8 @@ export function TripSavingsView({
       className="space-y-5"
     >
       {/* Mode Switcher & Compact Controls Bar (never leaves orphan 3rd row on desktop) */}
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-[#E7E5E0] bg-white px-4 py-3 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)] xl:flex-row xl:items-center xl:justify-between">
-        <div className="relative inline-flex w-fit rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-1">
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-[#E7E5E0] bg-white px-3 py-3 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)] sm:px-4 xl:flex-row xl:items-center xl:justify-between">
+        <div className="relative grid w-full grid-cols-2 rounded-2xl border border-[#E7E5E0] bg-[#FAF9F6] p-1 sm:inline-flex sm:w-fit sm:rounded-full">
           {(
             [
               {
@@ -423,7 +424,7 @@ export function TripSavingsView({
                 key={id}
                 type="button"
                 onClick={() => setPlannerMode(id)}
-                className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`relative inline-flex min-w-0 items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-bold leading-tight transition-colors sm:rounded-full sm:px-3 sm:text-xs ${
                   active
                     ? 'text-white'
                     : 'text-[#57534E] hover:text-[#1C1917]'
@@ -433,11 +434,11 @@ export function TripSavingsView({
                   <motion.span
                     layoutId="planner-mode-pill"
                     transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                    className="absolute inset-0 rounded-full bg-[#1B365D]"
+                    className="absolute inset-0 rounded-xl bg-[#1B365D] sm:rounded-full"
                   />
                 )}
-                <Icon className="relative z-10 h-3.5 w-3.5" />
-                <span className="relative z-10">{label}</span>
+                <Icon className="relative z-10 h-3.5 w-3.5 shrink-0" />
+                <span className="relative z-10 truncate">{label}</span>
               </button>
             );
           })}
@@ -573,7 +574,7 @@ export function TripSavingsView({
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* LEFT COLUMN (7 cols) */}
-        <div className="space-y-4 lg:col-span-7">
+        <div className="min-w-0 space-y-4 lg:col-span-7">
           {isStationsMode ? (
             <>
               {/* 572-Station Search & Append Picker */}
@@ -856,6 +857,7 @@ export function TripSavingsView({
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {stationEval.dailyPace.map((dp) => {
                         const isDayFocused = focusedDay === dp.day;
+                        const dayCost = scaleCashJpy(dp.totalCashJpy);
                         const toneClass =
                           dp.paceLevel === 'overload'
                             ? 'border-[#C9402C]/40 bg-rose-50 text-[#C9402C]'
@@ -873,7 +875,7 @@ export function TripSavingsView({
                                 prev === dp.day ? null : dp.day
                               )
                             }
-                            title={`点击高亮查看第 ${dp.day} 天行程段`}
+                            title={`点击高亮查看第 ${dp.day} 天行程段（参考单买 ${fmt(dayCost)}）`}
                             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${toneClass} ${
                               isDayFocused
                                 ? 'ring-2 ring-[#1B365D] ring-offset-1'
@@ -884,6 +886,11 @@ export function TripSavingsView({
                               D{dp.day}
                             </span>
                             <span>{formatDurationZh(dp.totalMinutes)}</span>
+                            {dayCost > 0 && (
+                              <span className="font-mono text-[10px] opacity-85">
+                                {fmt(dayCost)}
+                              </span>
+                            )}
                             <span className="rounded bg-white/80 px-1.5 py-0.2 text-[10px] font-bold">
                               {dp.paceLabel}
                             </span>
@@ -900,6 +907,106 @@ export function TripSavingsView({
                         </button>
                       )}
                     </div>
+                    {/* Daily Cost Share Proportional Bar */}
+                    {stationEval.cashTotalJpy > 0 &&
+                      stationEval.dailyPace.length > 0 && (
+                        <div className="mt-2.5">
+                          <div className="mb-1 flex items-center justify-between text-[10px] text-[#78716C]">
+                            <span className="font-semibold text-[#57534E]">
+                              每日交通费占比（点击色块可聚焦当日）
+                            </span>
+                            <span className="font-mono">
+                              合计 {fmt(scaleCashJpy(stationEval.cashTotalJpy))}
+                            </span>
+                          </div>
+                          <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#EAE6DE]">
+                            {stationEval.dailyPace.map((dp, i) => {
+                              const share =
+                                stationEval.cashTotalJpy > 0
+                                  ? (dp.totalCashJpy / stationEval.cashTotalJpy) *
+                                    100
+                                  : 0;
+                              if (share <= 0) return null;
+                              const barColors = [
+                                'bg-[#1B365D]',
+                                'bg-[#2C5F8A]',
+                                'bg-[#C9402C]',
+                                'bg-[#D97706]',
+                                'bg-[#0F766E]',
+                                'bg-[#4338CA]',
+                                'bg-[#9F1239]',
+                                'bg-[#57534E]',
+                              ];
+                              const colorClass = barColors[i % barColors.length];
+                              const isFocused = focusedDay === dp.day;
+                              return (
+                                <button
+                                  key={dp.day}
+                                  type="button"
+                                  onClick={() =>
+                                    setFocusedDay((prev) =>
+                                      prev === dp.day ? null : dp.day
+                                    )
+                                  }
+                                  style={{ width: `${Math.max(4, share)}%` }}
+                                  title={`第 ${dp.day} 天：${fmt(scaleCashJpy(dp.totalCashJpy))}（占 ${Math.round(share)}%）`}
+                                  aria-label={`聚焦第 ${dp.day} 天，占比 ${Math.round(share)}%`}
+                                  className={`h-full transition-opacity ${colorClass} ${
+                                    focusedDay !== null && !isFocused
+                                      ? 'opacity-30 hover:opacity-75'
+                                      : 'hover:brightness-110'
+                                  } ${i > 0 ? 'border-l border-white/60' : ''}`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-[#78716C]">
+                            {stationEval.dailyPace.map((dp, i) => {
+                              const share =
+                                stationEval.cashTotalJpy > 0
+                                  ? Math.round(
+                                      (dp.totalCashJpy /
+                                        stationEval.cashTotalJpy) *
+                                        100
+                                    )
+                                  : 0;
+                              const dotColors = [
+                                'bg-[#1B365D]',
+                                'bg-[#2C5F8A]',
+                                'bg-[#C9402C]',
+                                'bg-[#D97706]',
+                                'bg-[#0F766E]',
+                                'bg-[#4338CA]',
+                                'bg-[#9F1239]',
+                                'bg-[#57534E]',
+                              ];
+                              return (
+                                <button
+                                  key={dp.day}
+                                  type="button"
+                                  onClick={() =>
+                                    setFocusedDay((prev) =>
+                                      prev === dp.day ? null : dp.day
+                                    )
+                                  }
+                                  className={`inline-flex items-center gap-1 transition hover:text-[#1C1917] ${
+                                    focusedDay === dp.day
+                                      ? 'font-bold text-[#1B365D]'
+                                      : ''
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block h-1.5 w-1.5 rounded-full ${dotColors[i % dotColors.length]}`}
+                                  />
+                                  <span className="font-mono">
+                                    D{dp.day} {share}%
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     {stationEval.dailyPace.some((dp) => Boolean(dp.advice)) && (
                       <div className="mt-2 space-y-1 border-t border-dashed border-[#E7E5E0] pt-2">
                         {stationEval.dailyPace
@@ -1314,16 +1421,42 @@ export function TripSavingsView({
               </section>
 
               <section className="rounded-2xl border border-[#E7E5E0] bg-white p-5 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)]">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#1C1917]">
                     已选行程路线（{selectedLegs.length} 段）
                   </h3>
-                  <span className="text-xs font-semibold text-[#57534E]">
-                    单买合计：
-                    <strong className="ml-1 text-sm font-extrabold text-[#1C1917]">
-                      {fmt(classicEval.cashTotalJpy)}
-                    </strong>
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedLegs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const stops = convertClassicLegsToStops(
+                            selectedLegs,
+                            classicDays
+                          );
+                          if (stops.length < 2) return;
+                          onSetTripStops(stops, classicDays);
+                          setPlannerMode('stations');
+                          onViewTripPlanOnMap(
+                            classicEval.bestPlan &&
+                              classicEval.bestPlan.savingJpy > 0
+                              ? classicEval.bestPlan.passes.map((p) => p.id)
+                              : []
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#1B365D] px-3 py-1 text-[11px] font-bold text-white shadow-2xs transition hover:bg-[#142947]"
+                      >
+                        <MapIcon className="h-3 w-3" />
+                        转为自由连线并在地图查看 →
+                      </button>
+                    )}
+                    <span className="text-xs font-semibold text-[#57534E]">
+                      单买合计：
+                      <strong className="ml-1 text-sm font-extrabold text-[#1C1917]">
+                        {fmt(classicEval.cashTotalJpy)}
+                      </strong>
+                    </span>
+                  </div>
                 </div>
 
                 {selectedLegs.length === 0 ? (
@@ -1473,7 +1606,7 @@ export function TripSavingsView({
         </div>
 
         {/* RIGHT COLUMN: Real-Time Verdict & Ranked Pass Recommendations (5 cols) */}
-        <div className="space-y-4 lg:col-span-5">
+        <div className="min-w-0 space-y-4 lg:col-span-5">
           <section className="overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white shadow-[0_6px_24px_-10px_rgba(27,54,93,0.16)]">
             <div className="bg-[#1B365D] px-5 py-4 text-white">
               <div className="flex items-center justify-between">
@@ -1862,7 +1995,7 @@ export function TripSavingsView({
 
       {/* Full-Width Side-by-Side Plan Comparison Matrix */}
       {activeLegCount > 0 && comparedPlans.length > 0 && (
-        <section className="overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white p-5 shadow-[0_2px_12px_-4px_rgba(28,25,23,0.06)]">
+        <section className="max-w-full overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white p-4 shadow-[0_2px_12px_-4px_rgba(28,25,23,0.06)] sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#1C1917]">
@@ -1887,7 +2020,7 @@ export function TripSavingsView({
             )}
           </div>
 
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 w-full max-w-full overflow-x-auto">
             <table className="w-full min-w-[680px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#E7E5E0] bg-[#FAF9F6]">

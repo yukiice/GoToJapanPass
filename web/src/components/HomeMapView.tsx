@@ -27,6 +27,7 @@ import {
   Gift,
   TrainFront,
   MousePointerClick,
+  Ticket,
 } from 'lucide-react';
 import {
   ALL_PASSES,
@@ -43,6 +44,7 @@ import {
 } from '../data/map-topology';
 import { getPassesCoveringStation } from '../data/pass-map-coverage';
 import { getPassPerks } from '../data/pass-perks';
+import { getStationExchangePoints } from '../data/exchange-counters';
 import {
   getStationLines,
   getStationOperators,
@@ -59,7 +61,11 @@ import {
   type PassItem,
   type RegionId,
 } from '../types/pass';
-import { JapanPassMap, type MapSpotFilter } from './JapanPassMap';
+import {
+  JapanPassMap,
+  type MapOperatorFilter,
+  type MapSpotFilter,
+} from './JapanPassMap';
 import { HighlightText } from './HighlightText';
 
 export type MapPanelContext =
@@ -231,6 +237,7 @@ export function HomeMapView({
   const [activeIdx, setActiveIdx] = useState(-1);
   const [activeRegion, setActiveRegion] = useState<RegionId | 'all'>('all');
   const [spotFilter, setSpotFilter] = useState<MapSpotFilter>('all');
+  const [operatorFilter, setOperatorFilter] = useState<MapOperatorFilter>('all');
   const [quickPinMode, setQuickPinMode] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -570,6 +577,7 @@ export function HomeMapView({
         selectedPassIds={mapPassIds}
         activeRegion={activeRegion}
         spotFilter={spotFilter}
+        operatorFilter={operatorFilter}
         selectedStationId={selectedStationId}
         focusStationId={selectedStationId}
         tripStopIds={tripStopIds}
@@ -906,6 +914,39 @@ export function HomeMapView({
                 </button>
               );
             })}
+            <span className="mx-0.5 hidden h-4 w-px bg-[#D6D3CD] sm:inline-block" />
+            {(
+              [
+                { id: 'JR', label: 'JR线', color: '#008B47' },
+                { id: '私铁', label: '私铁', color: '#007ED5' },
+                { id: '地铁', label: '地铁', color: '#00A7DB' },
+                { id: '观光交通', label: '巴士渡轮', color: '#B45309' },
+              ] as const
+            ).map((op) => {
+              const active = operatorFilter === op.id;
+              return (
+                <button
+                  key={op.id}
+                  type="button"
+                  onClick={() =>
+                    setOperatorFilter((prev) => (prev === op.id ? 'all' : op.id))
+                  }
+                  title={`高亮全国 ${op.label} 归属线路`}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold shadow-xs backdrop-blur-md transition ${
+                    active
+                      ? 'border-transparent text-white'
+                      : 'border-[#E7E5E0]/90 bg-white/90 text-[#44403C] hover:bg-white hover:text-[#1C1917]'
+                  }`}
+                  style={active ? { backgroundColor: op.color } : undefined}
+                >
+                  <TrainFront
+                    className="h-3 w-3"
+                    style={!active ? { color: op.color } : undefined}
+                  />
+                  {op.label}
+                </button>
+              );
+            })}
           </div>
           {/* Active Quick-Pin Mode Banner */}
           {quickPinMode && isTripPanelOpen && (
@@ -1040,7 +1081,7 @@ export function HomeMapView({
                   </h2>
                 </div>
                 <p className="mt-0.5 text-[11px] text-[#78716C]">
-                  按 1 位成人实时估算全 572 站单程票价并推荐最优通票
+                  按 1 位成人实时估算全 762 站单程票价并推荐最优通票
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -1552,6 +1593,38 @@ export function HomeMapView({
                           )}
                         </div>
                       )}
+                      {(() => {
+                        const exchanges = getStationExchangePoints(
+                          panelContext.stationId
+                        );
+                        if (exchanges.length === 0) return null;
+                        return (
+                          <div className="mt-2.5 space-y-1.5 border-t border-dashed border-[#E7E5E0] pt-2">
+                            <div className="flex items-center gap-1 text-[10.5px] font-bold text-[#1B365D]">
+                              <Ticket className="h-3.5 w-3.5 text-[#C9402C]" />
+                              本站通票兑换窗口 / 护照自助机
+                            </div>
+                            {exchanges.map((ex) => (
+                              <div
+                                key={ex.counterName}
+                                className="rounded-lg bg-white px-2.5 py-1.5 text-[10.5px] ring-1 ring-inset ring-[#E7E5E0]"
+                              >
+                                <div className="flex flex-wrap items-center gap-1 font-bold text-[#1C1917]">
+                                  <span>{ex.counterName}</span>
+                                  {ex.hasPassportMachine && (
+                                    <span className="rounded bg-emerald-50 px-1.5 py-0.2 text-[9px] font-bold text-emerald-700">
+                                      支持护照自助机
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 text-[10px] text-[#78716C]">
+                                  {ex.hoursHint} · {ex.tips}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </>

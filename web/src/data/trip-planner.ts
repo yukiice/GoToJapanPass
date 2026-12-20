@@ -795,3 +795,70 @@ export function evaluateTripSavings(
     nationalJrBenchmark,
   };
 }
+
+const CLASSIC_LEG_STOP_PAIRS: Record<string, string[]> = {
+  'nrt-tokyo-nex': ['nrt', 'tokyo'],
+  'hnd-tokyo': ['hnd', 'tokyo'],
+  'tokyo-subway-day': ['shinjuku', 'asakusa', 'ginza'],
+  'tokyo-karuizawa': ['tokyo', 'karuizawa'],
+  'shinjuku-kawaguchiko': ['shinjuku', 'kawaguchiko'],
+  'tokyo-echigo-yuzawa': ['tokyo', 'echigo-yuzawa'],
+  'tokyo-izu-shimoda': ['tokyo', 'shimoda'],
+  'shinjuku-hakone-loop': ['shinjuku', 'hakone-yumoto', 'owakudani', 'moto-hakone'],
+  'shinjuku-kamakura-enoden': ['shinjuku', 'kamakura', 'kamakura-kokomae', 'enoshima'],
+  'tokyo-nikko-all': ['asakusa', 'nikko', 'chuzenji'],
+  'tokyo-kawagoe': ['ikebukuro', 'kawagoe'],
+  'tokyo-kyoto-shinkansen': ['tokyo', 'kyoto'],
+  'tokyo-kanazawa-shinkansen': ['tokyo', 'kanazawa'],
+  'kanazawa-kyoto-osaka': ['kanazawa', 'kyoto', 'osaka'],
+  'nagoya-takayama-shirakawa-kanazawa': ['nagoya', 'takayama', 'shirakawago', 'kanazawa'],
+  'tateyama-alpine-crossing': ['nagoya', 'toyama', 'murodo', 'matsumoto'],
+  'kix-kyoto-haruka': ['kix', 'kyoto'],
+  'kix-osaka-namba': ['kix', 'namba'],
+  'osaka-kyoto-nara-day': ['osaka', 'kyoto', 'nara'],
+  'osaka-metro-day': ['osaka', 'shinsaibashi', 'namba'],
+  'osaka-kinosaki-amanohashidate': ['osaka', 'kinosaki', 'amanohashidate'],
+  'osaka-okayama-shinkansen': ['shin-osaka', 'okayama'],
+  'osaka-hiroshima-miyajima': ['shin-osaka', 'hiroshima', 'miyajima'],
+  'osaka-nagoya-kintetsu': ['namba', 'nagoya'],
+  'cts-sapporo-otaru': ['cts', 'sapporo', 'otaru'],
+  'sapporo-noboribetsu': ['sapporo', 'noboribetsu'],
+  'sapporo-hakodate': ['sapporo', 'hakodate'],
+  'sapporo-asahikawa-furano': ['sapporo', 'asahikawa', 'furano'],
+  'hakata-yufuin': ['hakata', 'yufuin'],
+  'hakata-kumamoto-aso': ['hakata', 'kumamoto', 'aso'],
+  'hakata-nagasaki': ['hakata', 'nagasaki'],
+  'hakata-kagoshima': ['hakata', 'kagoshima'],
+  'kurokawa-takachiho-bus': ['hakata', 'kurokawa', 'takachiho'],
+};
+
+/** 将热门 33 段快算行程一键转换为 762 站按天自由连线（便于投射地图与滑动窗口优化） */
+export function convertClassicLegsToStops(
+  selectedLegs: SelectedTripLeg[],
+  tripDays: number
+): { stationId: string; day: number }[] {
+  const stops: { stationId: string; day: number }[] = [];
+  const totalLegs = Math.max(1, selectedLegs.length);
+
+  selectedLegs.forEach((sel, idx) => {
+    const seq = CLASSIC_LEG_STOP_PAIRS[sel.legId];
+    if (!seq || seq.length === 0) return;
+    const day = Math.min(
+      Math.max(1, tripDays),
+      Math.floor((idx / totalLegs) * Math.max(1, tripDays)) + 1
+    );
+    for (const sid of seq) {
+      if (stops[stops.length - 1]?.stationId !== sid) {
+        stops.push({ stationId: sid, day });
+      }
+    }
+    if (sel.count >= 2 && seq.length >= 2) {
+      const origin = seq[0];
+      if (stops[stops.length - 1]?.stationId !== origin) {
+        stops.push({ stationId: origin, day });
+      }
+    }
+  });
+
+  return stops.slice(0, 24);
+}

@@ -409,6 +409,288 @@ const PASS_PERKS_DB: Record<string, PassPerksSummary> = {
       },
     ],
   },
+  'tobu-nikko-world-heritage': {
+    passId: 'tobu-nikko-world-heritage',
+    headline: '含日光世界遗产区域巴士 + 东照宫周边指定餐饮/伴手礼 9 折起优惠',
+    estimatedBonusJpy: 500,
+    badgeText: '含日光遗产巴士+商户折扣',
+    perks: [
+      {
+        name: '东武浅草站 & 日光/鬼怒川合作商户特惠',
+        kind: 'discount',
+        estValueJpy: 500,
+        detail: '出示电子票或实体券可享指定和果子店、土产店及餐馆折扣',
+      },
+    ],
+  },
+  'tobu-kawagoe-discount': {
+    passId: 'tobu-kawagoe-discount',
+    headline: '高级版包含小江户川越巡回巴士 + 约 10 家藏造老街甜品与和服租借折扣',
+    estimatedBonusJpy: 600,
+    badgeText: '附小江户老街/巴士优惠',
+    perks: [
+      {
+        name: '川越藏造老街指定店铺 / 伴手礼 / 餐厅优惠',
+        kind: 'discount',
+        estValueJpy: 600,
+        detail: '购买「高级版」额外涵盖川越全天巡回巴士',
+      },
+    ],
+  },
+  'odakyu-enoshima-kamakura': {
+    passId: 'odakyu-enoshima-kamakura',
+    headline: '出示周游券享江之岛展望灯台、新江之岛水族馆、长谷寺及镰仓餐饮优惠',
+    estimatedBonusJpy: 600,
+    badgeText: '附江之岛/镰仓 30+ 处折扣',
+    perks: [
+      {
+        name: '江之岛 Sea Candle 展望灯台 & 岩屋 / 新江之岛水族馆',
+        kind: 'discount',
+        estValueJpy: 600,
+        detail: '购票时出示小田急电子周游券立减门票或赠纪念品',
+      },
+    ],
+  },
+  'toei-one-day-pass': {
+    passId: 'toei-one-day-pass',
+    headline: '含都营巴士 + 都电荒川线 + 日暮里舍人线，享「CHIKATOKU」200+ 景点优惠',
+    estimatedBonusJpy: 500,
+    badgeText: '附 CHIKATOKU + 荒川线全包',
+    perks: [
+      {
+        name: '都电荒川线 & 日暮里舍人线无限次搭乘',
+        kind: 'included_experience',
+        estValueJpy: 340,
+        detail: '体验东京唯一保留的怀旧路面电车赏樱线路',
+      },
+      {
+        name: 'CHIKATOKU 美术馆 / 植物园 / 展望设施折扣',
+        kind: 'discount',
+        estValueJpy: 300,
+        detail: '出示当日通票即享东京 200+ 设施折扣',
+      },
+    ],
+  },
+  'seibu-1day-nagatoro': {
+    passId: 'seibu-1day-nagatoro',
+    headline: '可搭秩父铁道延伸至长瀞溪谷，享长瀞泛舟/宝登山缆车沿线优惠',
+    estimatedBonusJpy: 500,
+    badgeText: '附长瀞泛舟/缆车折扣',
+    perks: [
+      {
+        name: '长瀞溪谷泛舟 / 宝登山缆车 / 秩父温泉祭之汤折扣',
+        kind: 'discount',
+        estValueJpy: 500,
+        detail: '出示当日券可享秩父与长瀞指定观光设施优惠',
+      },
+    ],
+  },
+  'tokyu-minatomirai-pass': {
+    passId: 'tokyu-minatomirai-pass',
+    headline: '横滨红砖仓库、山下公园及中华街周边多家设施凭券享餐饮/门票优惠',
+    estimatedBonusJpy: 400,
+    badgeText: '附横滨港未来商户优惠',
+    perks: [
+      {
+        name: '港未来 / 樱木町合作观光设施与商圈优惠',
+        kind: 'discount',
+        estValueJpy: 400,
+        detail: '部分展望台、美术馆及餐厅出示通票享立减或赠饮',
+      },
+    ],
+  },
+  'kintetsu-rail-pass': {
+    passId: 'kintetsu-rail-pass',
+    headline: '附赠奈良/京都/伊势志摩沿线约 70 处景点、寺院与百货店专属折扣券',
+    estimatedBonusJpy: 800,
+    badgeText: '附 70+ 处沿线景点/购物折扣',
+    perks: [
+      {
+        name: '伊势神宫 / 志摩西班牙村 / 奈良/大阪合作设施优惠',
+        kind: 'discount',
+        estValueJpy: 800,
+        detail: '出示近铁周游券可享阿倍野 HARUKAS 展望台、百货及景点折扣',
+      },
+    ],
+  },
+  'kansai-railway-pass-lite': {
+    passId: 'kansai-railway-pass-lite',
+    headline: '持卡享关西沿线超过 200 家寺社、美术馆、温泉与餐饮设施特别优惠',
+    estimatedBonusJpy: 600,
+    badgeText: '附关西 200+ 景点/商店折扣',
+    perks: [
+      {
+        name: '大阪/京都/神户/奈良合作设施门票折扣',
+        kind: 'discount',
+        estValueJpy: 600,
+        detail: '购票时出示乘车卡即可享优惠价或小礼品',
+      },
+    ],
+  },
+  'hankyu-tourist-pass': {
+    passId: 'hankyu-tourist-pass',
+    headline: '覆盖梅田/岚山/河原町/神户三宫，享沿线观光设施及商场折扣优惠',
+    estimatedBonusJpy: 400,
+    badgeText: '附阪急沿线景点/百货折扣',
+    perks: [
+      {
+        name: '神户北野异人馆 / 岚山 / 阪急百货合作优惠',
+        kind: 'discount',
+        estValueJpy: 400,
+        detail: '出示电子或实体券可享指定景点门票立减',
+      },
+    ],
+  },
+  'osaka-metro-enjoy-eco': {
+    passId: 'osaka-metro-enjoy-eco',
+    headline: '凭当日券享大阪城天守阁、通天阁、阿倍野 HARUKAS、海游馆等约 20 处折扣',
+    estimatedBonusJpy: 600,
+    badgeText: '附大阪城/通天阁等 20+ 折扣',
+    perks: [
+      {
+        name: '大阪城天守阁 / 大阪历史博物馆 / 通天阁 / 梅田展望台',
+        kind: 'discount',
+        estValueJpy: 600,
+        detail: '周末节假日券面仅 ¥620，去两个景点门票优惠即再省 ¥200–¥600',
+      },
+    ],
+  },
+  'jrw-kansai-wide': {
+    passId: 'jrw-kansai-wide',
+    headline: '含京都铁道博物馆/城崎外汤/白滨周边优惠及和歌山贵志线小玉猫电车！',
+    estimatedBonusJpy: 1200,
+    badgeText: '含贵志小玉猫电车+车站/景点优惠',
+    perks: [
+      {
+        name: '和歌山电铁贵志川线（小玉猫站长电车）无限次乘',
+        kind: 'included_experience',
+        estValueJpy: 820,
+        detail: '往返和歌山↔贵志站单买 ¥820，关西广域券直接免费含入',
+      },
+      {
+        name: '城崎温泉外汤 / 冈山后乐园 / 仓敷美观合作商户优惠',
+        kind: 'discount',
+        estValueJpy: 400,
+        detail: '凭 JR 西日本周游券享合作景点门票及租车折扣',
+      },
+    ],
+  },
+  'jrw-kansai-hiroshima': {
+    passId: 'jrw-kansai-hiroshima',
+    headline: '含 JR 西日本宫岛渡轮往返严岛神社海上大鸟居 + 广岛/仓敷合作设施优惠',
+    estimatedBonusJpy: 700,
+    badgeText: '含宫岛渡轮+沿线设施折扣',
+    perks: [
+      {
+        name: 'JR 西日本宫岛渡轮（最靠近海上大鸟居航线）',
+        kind: 'included_experience',
+        estValueJpy: 400,
+        detail: '直接刷通票登船（需另付 ¥100 宫岛访问税）',
+      },
+      {
+        name: '广岛/冈山/神户指定景点门票优惠',
+        kind: 'discount',
+        estValueJpy: 300,
+        detail: '出示周游券享缩景园、严岛相关商户或租车折扣',
+      },
+    ],
+  },
+  'jrw-all-area': {
+    passId: 'jrw-all-area',
+    headline: '含宫岛渡轮、贵志小玉猫电车及 JR 西日本全管区共享单车/景点优惠',
+    estimatedBonusJpy: 1400,
+    badgeText: '含宫岛渡轮+小玉猫电车+景点优惠',
+    perks: [
+      {
+        name: 'JR 西日本宫岛渡轮 & 和歌山贵志川线',
+        kind: 'included_experience',
+        estValueJpy: 1220,
+        detail: '一券兼顾宫岛海上大鸟居与小玉猫站长电车',
+      },
+    ],
+  },
+  'jrc-takayama-hokuriku': {
+    passId: 'jrc-takayama-hokuriku',
+    headline: '含高山↔白川乡合掌村↔金泽浓飞/北铁高速巴士（省下昂贵巴士票）！',
+    estimatedBonusJpy: 5200,
+    badgeText: '含白川乡高速巴士全包（值 ¥5,200）',
+    perks: [
+      {
+        name: '高山 ↔ 白川乡 ↔ 金泽 高速巴士（浓飞 / 北铁）',
+        kind: 'included_experience',
+        estValueJpy: 5200,
+        detail: '无需另买白川乡巴士票，持通票在窗口直接免费换取指定班次座位券',
+      },
+    ],
+  },
+  'jrc-ise-kumano-wakayama': {
+    passId: 'jrc-ise-kumano-wakayama',
+    headline: '含三重交通巴士（伊势神宫外/内宫+二见浦）、熊野交通巴士及和歌山贵志电车',
+    estimatedBonusJpy: 2800,
+    badgeText: '含伊势/熊野巴士+小玉猫电车',
+    perks: [
+      {
+        name: '三重交通 / 熊野御坊南海巴士（伊势神宫—那智瀑布—本宫大社）',
+        kind: 'included_experience',
+        estValueJpy: 2000,
+        detail: '直接覆盖熊野三山与伊势神宫核心接驳巴士',
+      },
+      {
+        name: '和歌山电铁贵志川线（小玉猫电车）',
+        kind: 'included_experience',
+        estValueJpy: 820,
+        detail: '全线自由上下车',
+      },
+    ],
+  },
+  'jr-tokyo-wide-pass': {
+    passId: 'jr-tokyo-wide-pass',
+    headline: '含轻井泽、河口湖富士急行、伊豆踊子号及 GALA 汤泽滑雪场缆车/租雪具折扣',
+    estimatedBonusJpy: 1200,
+    badgeText: '含 GALA 汤泽滑雪券优惠+富士急行',
+    perks: [
+      {
+        name: 'GALA 汤泽滑雪场缆车券 & 装备租借专属折扣',
+        kind: 'discount',
+        estValueJpy: 1200,
+        detail: '冬季凭 JR 东京广域周游券购 GALA 滑雪套餐享大幅优惠',
+      },
+    ],
+  },
+  'okinawa-yui-rail-pass': {
+    passId: 'okinawa-yui-rail-pass',
+    headline: '凭 24h / 48h 券享首里城公园正殿周边、冲绳美术馆及国际通部分设施折扣',
+    estimatedBonusJpy: 300,
+    badgeText: '附首里城/美术馆等那霸折扣',
+    perks: [
+      {
+        name: '首里城公园 / 冲绳县立美术馆 / 识名园门票优惠',
+        kind: 'discount',
+        estValueJpy: 300,
+        detail: '购票时出示有效期内 Yui Rail 二维码纸质券即享团体折扣价',
+      },
+    ],
+  },
+  'shoryudo-bus-pass': {
+    passId: 'shoryudo-bus-pass',
+    headline: '广域版含中部机场电车/巴士往返 + 新穗高双层缆车与白川乡展望台周边优惠',
+    estimatedBonusJpy: 1500,
+    badgeText: '含机场接驳+新穗高/白川乡优惠',
+    perks: [
+      {
+        name: '中部国际机场 ↔ 名古屋 名铁电车/巴士接驳票',
+        kind: 'included_experience',
+        estValueJpy: 980,
+        detail: '免去机场进出名古屋市区额外车费',
+      },
+      {
+        name: '新穗高空中缆车 / 飞驒大钟乳洞 / 高山阵屋折扣',
+        kind: 'discount',
+        estValueJpy: 500,
+        detail: '出示升龙道巴士周游券享合作景点门票减免',
+      },
+    ],
+  },
 };
 
 export function getPassPerks(passId: string): PassPerksSummary | null {

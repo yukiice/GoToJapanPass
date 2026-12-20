@@ -1,4 +1,10 @@
-const CACHE_NAME = 'gtjp-pwa-v1';
+const CACHE_NAME = 'gtjp-pwa-v2';
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -7,7 +13,10 @@ self.addEventListener('install', (event) => {
       .then((cache) => cache.addAll(['./', './index.html', './icon.svg', './manifest.webmanifest']))
       .catch(() => undefined)
   );
-  self.skipWaiting();
+  // First-time install activates immediately; subsequent updates wait for user confirmation banner
+  if (!self.registration.active) {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {

@@ -201,6 +201,9 @@ export default function App() {
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
+  const [swUpdateWorker, setSwUpdateWorker] = useState<ServiceWorker | null>(
+    null
+  );
 
   const [activePass, setActivePass] = useState<PassItem | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -248,6 +251,32 @@ export default function App() {
       window.removeEventListener('online', goOnline);
     };
   }, []);
+
+  // Listen for Service Worker update events dispatched from main.tsx
+  useEffect(() => {
+    const onSwUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ worker?: ServiceWorker }>).detail;
+      if (detail?.worker) {
+        setSwUpdateWorker(detail.worker);
+      }
+    };
+    window.addEventListener('gtjp-sw-update', onSwUpdate);
+    return () => window.removeEventListener('gtjp-sw-update', onSwUpdate);
+  }, []);
+
+  const handleApplySwUpdate = useCallback(() => {
+    if (!swUpdateWorker) return;
+    if ('serviceWorker' in navigator) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloaded) return;
+        reloaded = true;
+        window.location.reload();
+      });
+    }
+    swUpdateWorker.postMessage({ type: 'SKIP_WAITING' });
+    setSwUpdateWorker(null);
+  }, [swUpdateWorker]);
 
   const handleRefreshFxRate = useCallback(async () => {
     if (isRefreshingFx) return;
@@ -876,7 +905,30 @@ export default function App() {
         {isOffline && (
           <div className="flex items-center justify-center gap-1.5 bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-950">
             <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
-            离线模式 · 已缓存的 77 款通票、572 站数据与本地行程均可正常查阅与算账
+            离线模式 · 已缓存的 77 款通票、762 站数据与本地行程均可正常查阅与算账
+          </div>
+        )}
+        {swUpdateWorker && !isOffline && (
+          <div className="flex flex-wrap items-center justify-center gap-2 bg-[#1B365D] px-3 py-1.5 text-[11px] font-semibold text-white">
+            <span className="inline-flex items-center gap-1.5">
+              <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+              发现新版本 · 刷新即可加载最新通票与站点数据
+            </span>
+            <button
+              type="button"
+              onClick={handleApplySwUpdate}
+              className="rounded-full bg-[#C9402C] px-2.5 py-0.5 text-[11px] font-bold text-white transition hover:bg-[#B23624]"
+            >
+              立即更新
+            </button>
+            <button
+              type="button"
+              onClick={() => setSwUpdateWorker(null)}
+              aria-label="稍后提醒"
+              className="rounded-full px-1.5 py-0.5 text-[11px] text-white/75 transition hover:bg-white/10 hover:text-white"
+            >
+              稍后
+            </button>
           </div>
         )}
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">

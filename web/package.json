@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "vite",
+    "verify": "node scripts/verify-all.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
