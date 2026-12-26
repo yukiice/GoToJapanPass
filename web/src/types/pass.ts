@@ -31,6 +31,9 @@ export type EligibilityType =
   | 'anyone';           // 不限国籍
 
 export interface PriceVariant {
+  airportDestinations?: string[]; // 关西机场单程票，按目的地及乘次分别计价
+  origin?: string;
+  weekendOnly?: boolean;
   label: string;        // 如 "7日 普通车厢（官网）" / "新宿出发 2日" / "24小时"
   adultJpy: number;
   childJpy?: number;

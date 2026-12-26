@@ -197,7 +197,7 @@ const OPERATOR_RULES: Array<{
     badge: { name: '海湾观光渡轮', shortName: '观光渡轮', group: '观光交通', color: '#0E7490' },
   },
   {
-    match: /巴士|交通/,
+    match: /巴士/,
     badge: { name: '区域观光巴士', shortName: '观光巴士', group: '观光交通', color: '#92400E' },
   },
 ];
@@ -240,7 +240,7 @@ export function getPrimaryOperatorBadge(rawOperator: string): OperatorBadge {
   return parseOperatorBadges(rawOperator)[0];
 }
 
-// Precompute station -> operators & station -> lines indices across all 762 stations
+// Precompute station -> operators & station -> lines indices across all stations
 const STATION_OPERATORS_INDEX = new Map<string, OperatorBadge[]>();
 const STATION_LINES_INDEX = new Map<string, StationLineInfo[]>();
 

@@ -1,3 +1,4 @@
+import { CITY_SUBWAY_PASSES } from './city-subway-passes';
 import type { PassItem } from '../types/pass';
 import { JR_PASSES } from './passes-jr';
 import { KANTO_PASSES } from './passes-kanto';
@@ -7,6 +8,7 @@ export const ALL_PASSES: PassItem[] = [
   ...JR_PASSES,
   ...KANTO_PASSES,
   ...KANSAI_AND_OTHER_PASSES,
+  ...CITY_SUBWAY_PASSES,
 ];
 
 export interface TravelScenario {
@@ -189,7 +191,7 @@ const ALL_ISSUERS: string[] = Array.from(
   new Set(ALL_PASSES.map((p) => p.issuer))
 );
 
-export function getKeywordSuggestions(rawInput: string): KeywordSuggestion[] {
+export function getKeywordSuggestions(rawInput: string, match = matchesSearch): KeywordSuggestion[] {
   const q = rawInput.trim().replace(/\s+/g, '').toLowerCase();
   if (!q) return [];
 
@@ -197,7 +199,7 @@ export function getKeywordSuggestions(rawInput: string): KeywordSuggestion[] {
 
   for (const dest of ALL_DESTINATIONS) {
     if (dest.replace(/\s+/g, '').toLowerCase().includes(q)) {
-      const count = ALL_PASSES.filter((p) => matchesSearch(p, dest)).length;
+      const count = ALL_PASSES.filter((p) => match(p, dest)).length;
       if (count > 0) {
         results.push({ label: dest, kind: 'destination', count });
       }
@@ -206,7 +208,7 @@ export function getKeywordSuggestions(rawInput: string): KeywordSuggestion[] {
 
   for (const issuer of ALL_ISSUERS) {
     if (issuer.replace(/\s+/g, '').toLowerCase().includes(q)) {
-      const count = ALL_PASSES.filter((p) => matchesSearch(p, issuer)).length;
+      const count = ALL_PASSES.filter((p) => match(p, issuer)).length;
       if (count > 0) {
         results.push({ label: issuer, kind: 'issuer', count });
       }

@@ -1,0 +1,34 @@
+import type { PassItem } from '../types/pass';
+
+// Ordinary adult and child fares published by the municipal transport bureaus.
+export const CITY_SUBWAY_PASSES: PassItem[] = [
+  {
+    id: 'sapporo-subway-day', code: 'SP-01', name: '札幌地铁一日券',
+    jaName: '地下鉄専用1日乗車券・ドニチカキップ', enName: 'Sapporo Subway One-Day Ticket',
+    issuer: '札幌市交通局', brandColor: '#087769', regions: ['hokkaido'], category: 'subway',
+    validitySummary: '1 个运营日', eligibility: 'anyone', ticketFormats: ['车站购票'],
+    expressPolicy: 'local_only', popularity: 79,
+    variants: [
+      { label: '普通 1 日券', adultJpy: 830, childJpy: 420, days: 1 },
+      { label: '周末及节假日券', adultJpy: 520, childJpy: 260, days: 1, weekendOnly: true },
+    ],
+    includedLines: ['札幌市营地铁南北线、东西线、东丰线'],
+    keyDestinations: ['札幌', '大通', '薄野', '圆山公园', '宫之泽', '福住'],
+    surchargeNotes: ['周末券限周六、周日、日本法定节假日及 12 月 29 日至 1 月 3 日。未指定日期时算账采用普通票价。'],
+    exclusions: ['不含新千岁机场至札幌的 JR 列车、市电及巴士'],
+    keywords: ['札幌地铁', '周末券', 'Donichika'],
+  },
+  {
+    id: 'fukuoka-subway-day', code: 'FK-01', name: '福冈市地铁一日券',
+    jaName: '福岡市地下鉄 1日乗車券', enName: 'Fukuoka City Subway 1 Day Pass',
+    issuer: '福冈市交通局', brandColor: '#1262A4', regions: ['kyushu'], category: 'subway',
+    validitySummary: '1 个运营日', eligibility: 'anyone', ticketFormats: ['车站购票'],
+    expressPolicy: 'local_only', popularity: 81,
+    variants: [{ label: '地铁全线 1 日券', adultJpy: 640, childJpy: 320, days: 1 }],
+    includedLines: ['福冈市地铁空港线、箱崎线、七隈线'],
+    keyDestinations: ['福冈机场', '博多', '天神', '中洲川端', '大濠公园', '药院'],
+    surchargeNotes: ['福冈机场站位于国内线航站楼，国际线旅客需先接驳。'],
+    exclusions: ['不含 JR 筑肥线、西铁电车和巴士。百道滨需另行步行或接驳。'],
+    keywords: ['福冈地铁', '福冈市营地铁', '福冈地下铁'],
+  },
+];

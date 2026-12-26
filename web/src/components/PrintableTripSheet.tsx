@@ -203,6 +203,7 @@ export function PrintableTripSheet({
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono font-bold">
                       {fmt(leg.oneWayJpy)}
+                      {!leg.isCustomFare && leg.fareSource === 'estimate' && '（里程估价）'}
                       {leg.isCustomFare && (
                         <span className="ml-1 text-[9px] font-normal text-amber-700">
                           (已微调)

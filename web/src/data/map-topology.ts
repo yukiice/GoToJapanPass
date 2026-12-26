@@ -432,10 +432,10 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'jr-utsunomiya-kuroiso',
-    name: 'JR 宇都宫线（大宫—小山—宇都宫—那须盐原—黑矶）',
+    name: 'JR 宇都宫线（大宫—栗桥—小山—宇都宫—那须盐原—黑矶）',
     operator: 'JR 东日本',
     mode: 'jr',
-    stationIds: ['omiya', 'oyama', 'utsunomiya', 'nasushiobara', 'kuroiso'],
+    stationIds: ['omiya', 'kurihashi', 'oyama', 'utsunomiya', 'nasushiobara', 'kuroiso'],
   },
   {
     id: 'jr-ryomo-ashikaga',
@@ -567,6 +567,20 @@ export const MAP_CORRIDORS: MapCorridor[] = [
     operator: 'JR 东日本',
     mode: 'jr',
     stationIds: ['ueno', 'kitasenju', 'tsuchiura', 'kairakuen', 'mito', 'katsuta', 'takahagi'],
+  },
+  {
+    id: 'jr-nikko-through',
+    name: 'JR 日光直通特急（新宿—池袋—浦和—大宫—栗桥接轨点）',
+    operator: 'JR 东日本',
+    mode: 'jr',
+    stationIds: ['shinjuku', 'ikebukuro', 'urawa', 'omiya', 'kurihashi'],
+  },
+  {
+    id: 'tobu-nikko-through',
+    name: '东武日光直通特急（栗桥接轨点—栃木—下今市—东武日光）',
+    operator: '东武铁道',
+    mode: 'private',
+    stationIds: ['kurihashi', 'tochigi', 'shimo-imaichi', 'nikko'],
   },
   {
     id: 'jr-nikko',
@@ -780,10 +794,10 @@ export const MAP_CORRIDORS: MapCorridor[] = [
   },
   {
     id: 'private-tobu-nikko',
-    name: '东武日光干线（浅草—押上—北千住—春日部—栃木—下今市—东武日光）',
+    name: '东武日光干线（浅草—押上—北千住—春日部—栗桥—栃木—下今市—东武日光）',
     operator: '东武铁道',
     mode: 'private',
-    stationIds: ['asakusa', 'oshiage', 'kitasenju', 'kasukabe', 'tochigi', 'shimo-imaichi', 'nikko'],
+    stationIds: ['asakusa', 'oshiage', 'kitasenju', 'kasukabe', 'kurihashi', 'tochigi', 'shimo-imaichi', 'nikko'],
   },
   {
     id: 'private-tobu-kinugawa',
@@ -1079,6 +1093,13 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'shin-osaka',
       'osaka',
     ],
+  },
+  {
+    id: 'jrw-kobe-mini',
+    name: 'JR 神户线（大阪—三宫，关西迷你券区间）',
+    operator: 'JR 西日本',
+    mode: 'jr',
+    stationIds: ['osaka', 'kobe'],
   },
   {
     id: 'jrw-kobe-himeji',
@@ -1622,8 +1643,15 @@ export const MAP_CORRIDORS: MapCorridor[] = [
     stationIds: ['yunokawa-onsen', 'goryokaku', 'hakodate', 'hakodate-bay', 'mt-hakodate'],
   },
   {
+    id: 'bus-asahiyama-zoo',
+    name: '旭山动物园线 41 / 47 路（旭川站—旭山动物园）',
+    operator: '旭川电气轨道',
+    mode: 'bus',
+    stationIds: ['asahikawa', 'asahiyama-zoo'],
+  },
+  {
     id: 'bus-hokkaido-scenic',
-    name: '北海道道央/道东景区巴士网（定山溪—札幌—支笏湖 / 旭川—旭山动物园—层云峡 / 美瑛—青池 / 带广—十胜川—阿寒湖 / 知床斜里—宇登吕）',
+    name: '北海道道央/道东景区巴士网（定山溪—札幌—支笏湖 / 旭川—层云峡 / 美瑛—青池 / 带广—十胜川—阿寒湖 / 知床斜里—宇登吕）',
     operator: '北海道中央巴士',
     mode: 'bus',
     stationIds: [
@@ -1634,7 +1662,6 @@ export const MAP_CORRIDORS: MapCorridor[] = [
       'chitose',
       'sapporo',
       'asahikawa',
-      'asahiyama-zoo',
       'kamikawa',
       'sounkyo-onsen',
       'asahikawa',

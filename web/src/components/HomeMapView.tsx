@@ -1,3 +1,4 @@
+import { exactPlace, findPlaces, matchesSearch, parseRoute, shortName, type RouteQuery } from '../data/place-search';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -34,7 +35,6 @@ import {
   formatCny,
   formatJpy,
   getMinAdultPrice,
-  matchesSearch,
 } from '../data';
 import {
   MAP_STATIONS,
@@ -76,6 +76,7 @@ export type MapPanelContext =
   | { kind: 'trip' };
 
 interface HomeMapViewProps {
+  onPreviewRoute: (route: RouteQuery) => void;
   currency: 'JPY' | 'CNY';
   cnyRate: number;
   /** 当前地图上画出的通票 ID（支持 0~4 款叠加） */
@@ -214,6 +215,7 @@ export function HomeMapView({
   tripStops,
   tripDays,
   fareOverrides,
+  onPreviewRoute,
   onAddTripStop,
   onRemoveTripStopAt,
   onUpdateTripStopDay,
@@ -232,6 +234,7 @@ export function HomeMapView({
   onGoToAllPasses,
   onGoToSavingsTab,
 }: HomeMapViewProps) {
+  const [originQuery, setOriginQuery] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
@@ -278,61 +281,8 @@ export function HomeMapView({
   }, [isFocused]);
 
   // Autocomplete stations matching inputValue (typing does NOT filter/pop until confirmed!)
-  const stationSuggestions = useMemo(() => {
-    const q = inputValue.trim().replace(/\s+/g, '').toLowerCase();
-    if (!q) return [];
-    const scored: { station: MapStation; score: number; matchedAlias?: string }[] = [];
-
-    for (const st of MAP_STATIONS) {
-      const normName = st.name.replace(/\s+/g, '').toLowerCase();
-      const normJa = st.jaName.replace(/\s+/g, '').toLowerCase();
-      const aliases = st.aliases ?? [];
-
-      let score = -1;
-      let matchedAlias: string | undefined;
-
-      if (normName === q || normJa === q) {
-        score = 0;
-      } else {
-        const exactAlias = aliases.find(
-          (a) => a.replace(/\s+/g, '').toLowerCase() === q
-        );
-        if (exactAlias) {
-          score = 0;
-          if (!normName.includes(q)) matchedAlias = exactAlias;
-        } else if (normName.startsWith(q) || normJa.startsWith(q)) {
-          score = 1;
-        } else {
-          const prefixAlias = aliases.find((a) =>
-            a.replace(/\s+/g, '').toLowerCase().startsWith(q)
-          );
-          if (prefixAlias) {
-            score = 1;
-            if (!normName.includes(q)) matchedAlias = prefixAlias;
-          } else if (normName.includes(q)) {
-            score = 2;
-          } else {
-            const subAlias = aliases.find((a) =>
-              a.replace(/\s+/g, '').toLowerCase().includes(q)
-            );
-            if (subAlias) {
-              score = 2;
-              matchedAlias = subAlias;
-            } else if (normJa.includes(q)) {
-              score = 3;
-            }
-          }
-        }
-      }
-
-      if (score >= 0) {
-        scored.push({ station: st, score, matchedAlias });
-      }
-    }
-
-    scored.sort((a, b) => a.score - b.score || a.station.tier - b.station.tier);
-    return scored.slice(0, 7);
-  }, [inputValue]);
+  const routeSuggestion = useMemo(() => parseRoute(inputValue), [inputValue]);
+  const stationSuggestions = useMemo(() => findPlaces(inputValue, 7), [inputValue]);
 
   // Autocomplete passes matching inputValue
   const passSuggestions = useMemo(() => {
@@ -362,6 +312,7 @@ export function HomeMapView({
 
   // Ensure autocomplete dropdown closes whenever a new panel selection is committed
   useEffect(() => {
+    setOriginQuery(null);
     if (panelContext.kind !== 'none') {
       setIsFocused(false);
     }
@@ -400,22 +351,12 @@ export function HomeMapView({
 
     // If query matches a station cleanly (exact name/alias OR unique station match when no pass name matches directly),
     // fly directly to that station at fine zoom and pop all covering passes!
-    const normQ = q.replace(/\s+/g, '').toLowerCase();
-    const exactStation = MAP_STATIONS.find((st) => {
-      const fullNorm = st.name.replace(/\s+/g, '').toLowerCase();
-      const shortNorm = st.name
-        .replace(/（.*?）/g, '')
-        .replace(/\s+/g, '')
-        .toLowerCase();
-      const jaNorm = st.jaName.replace(/\s+/g, '').toLowerCase();
-      return (
-        fullNorm === normQ ||
-        shortNorm === normQ ||
-        shortNorm.split('/').some((seg) => seg === normQ) ||
-        jaNorm === normQ ||
-        st.aliases?.some((a) => a.replace(/\s+/g, '').toLowerCase() === normQ)
-      );
-    });
+    const route = parseRoute(q);
+    if (route) {
+      onPreviewRoute(route);
+      return;
+    }
+    const exactStation = exactPlace(q);
     const directStation =
       exactStation ??
       (stationSuggestions.length === 1 && passSuggestions.length === 0
@@ -482,7 +423,7 @@ export function HomeMapView({
     }
   };
 
-  // Live 572-station multi-day itinerary evaluation for map-selected stops
+  // Live multi-day itinerary evaluation for map-selected stops
   const tripStopIds = useMemo(
     () => tripStops.map((s) => s.stationId),
     [tripStops]
@@ -503,10 +444,12 @@ export function HomeMapView({
     if (panelContext.kind === 'station') {
       const station = STATION_BY_ID[panelContext.stationId];
       if (!station) return null;
-      const hits = getPassesCoveringStation(station.id);
+      const hits = [...getPassesCoveringStation(station.id)].sort(
+        (a, b) => getMinAdultPrice(a.pass) - getMinAdultPrice(b.pass)
+      );
       return {
         title: station.name,
-        subtitle: `${station.jaName} · 共 ${hits.length} 款通票可到达`,
+        subtitle: `${station.jaName} · 共 ${hits.length} 款通票关联此站`,
         isAirport: Boolean(station.isAirport),
         spotType: station.spotType,
         badgeText: '点击通票在地图画线',
@@ -620,7 +563,7 @@ export function HomeMapView({
                 setIsFocused(true);
               }}
               onKeyDown={handleKeyDown}
-              placeholder={`搜 ${MAP_STATIONS.length} 站景点、车站或通票… 如 清水寺、箱根、白川乡`}
+              placeholder={`搜景点、通票或路线，如 关西机场到京都`}
               className="w-full min-w-0 bg-transparent py-1 text-sm text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none"
             />
 
@@ -682,11 +625,11 @@ export function HomeMapView({
                     >
                       <span className="flex items-center gap-2 text-[#44403C]">
                         <Search className="h-3.5 w-3.5 text-[#1B365D]" />
-                        搜索并弹出与「
+                        {routeSuggestion ? '路线比价' : '搜索'}「
                         <strong className="font-bold text-[#1C1917]">
                           {inputValue.trim()}
                         </strong>
-                        」相关的通票
+                        」
                       </span>
                       <span className="text-[11px] font-semibold text-[#1B365D]">
                         回车确认
@@ -820,9 +763,19 @@ export function HomeMapView({
                   </div>
                 ) : (
                   <div className="p-3">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#1B365D]">
+                      <Route size={14} /> 热门路线比价
+                    </div>
+                    <div className="mb-3 flex flex-wrap gap-1.5 border-b border-stone-100 pb-3">
+                      {['关西机场 → 京都', '大阪 ↔ USJ', '东京 → 迪士尼'].map(label => (
+                        <button key={label} onClick={() => handleCommitSearch(label)} className="rounded-lg bg-[#1B365D]/5 px-2.5 py-2 text-xs font-semibold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white">
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                     <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[#78716C]">
                       <Sparkles className="h-3.5 w-3.5 text-[#C9402C]" />
-                      热门目的地一键定位（点击即弹出可用通票）
+                      热门目的地
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_PLACES.map((pl) => {
@@ -1019,7 +972,7 @@ export function HomeMapView({
                   onClick={() => onSetPanelContext({ kind: 'trip' })}
                   className="shrink-0 rounded-full bg-[#C9402C] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#AD3322] sm:px-3 sm:text-xs"
                 >
-                  看最优通票
+                  查看比价
                 </button>
               </div>
             ) : (
@@ -1028,11 +981,7 @@ export function HomeMapView({
                   <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-[#44403C]">
                     <Compass className="h-4 w-4 shrink-0 text-[#1B365D]" />
                     <span className="truncate">
-                      点击或放大探索{' '}
-                      <strong className="text-[#1C1917]">
-                        {MAP_STATIONS.length} 个日本车站/景点
-                      </strong>
-                      ，即刻弹出可用通票
+                      点地图查票，搜两地比价
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -1042,14 +991,14 @@ export function HomeMapView({
                       className="inline-flex items-center gap-1 rounded-full bg-[#C9402C]/10 px-2.5 py-1 text-[11px] font-bold text-[#C9402C] transition hover:bg-[#C9402C] hover:text-white"
                     >
                       <Route className="h-3 w-3" />
-                      连线算账
+                      创建行程
                     </button>
                     <button
                       type="button"
                       onClick={onGoToAllPasses}
                       className="hidden text-xs font-bold text-[#1B365D] hover:underline sm:inline-block"
                     >
-                      全部 77 款 →
+                      全部 {ALL_PASSES.length} 款 →
                     </button>
                   </div>
                 </div>
@@ -1067,7 +1016,7 @@ export function HomeMapView({
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 40 }}
             transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-            className="absolute bottom-3 left-3 right-3 z-30 flex max-h-[60vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[404px]"
+            className="absolute bottom-9 left-3 right-3 z-30 flex max-h-[60vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[404px]"
           >
             {/* Trip Panel Header */}
             <div className="flex items-start justify-between gap-2 border-b border-[#E7E5E0] bg-[#FAF9F6] px-4 py-3.5">
@@ -1081,7 +1030,7 @@ export function HomeMapView({
                   </h2>
                 </div>
                 <p className="mt-0.5 text-[11px] text-[#78716C]">
-                  按 1 位成人实时估算全 762 站单程票价并推荐最优通票
+                  按 1 位成人比价，里程估价和参考票价可在算账页修改
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -1153,7 +1102,7 @@ export function HomeMapView({
                   天数
                 </span>
                 <div className="inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
-                  {[2, 3, 5, 6, 7, 10, 14].map((d) => (
+                  {[1, 2, 3, 5, 6, 7, 10, 14].map((d) => (
                     <button
                       key={d}
                       type="button"
@@ -1469,7 +1418,7 @@ export function HomeMapView({
             animate={{ opacity: 1, x: 0, y: 0 }}
             exit={{ opacity: 0, x: 40, y: 0 }}
             transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-            className="absolute bottom-3 left-3 right-3 z-30 flex max-h-[54vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[392px]"
+            className="absolute bottom-9 left-3 right-3 z-30 flex max-h-[54vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[392px]"
           >
             {/* Panel Header */}
             <div className="flex items-start justify-between gap-2 border-b border-[#E7E5E0] bg-[#FAF9F6] px-4 py-3.5">
@@ -1516,6 +1465,12 @@ export function HomeMapView({
 
             {/* Add-to-Trip Action Strip + Station Railway Operators & Lines (when viewing a station) */}
             {panelContext.kind === 'station' && (() => {
+              const target = STATION_BY_ID[panelContext.stationId];
+              const origins = findPlaces(originQuery ?? '', 5).filter(hit => hit.station.id !== target.id);
+              const compareFrom = (from: MapStation) => {
+                setOriginQuery(null);
+                onPreviewRoute({ from, to: target, roundTrip: false });
+              };
               const stOps = getStationOperators(panelContext.stationId);
               const stLines = getStationLines(panelContext.stationId);
               return (
@@ -1528,28 +1483,56 @@ export function HomeMapView({
                     >
                       <Plus className="h-3.5 w-3.5" />
                       {tripStopIds.includes(panelContext.stationId)
-                        ? '再加一站（往返/重访）'
-                        : '加入本次行程连线'}
+                        ? '再次加入'
+                        : '加入行程'}
                     </button>
-                    {tripStopIds.length > 0 ? (
+                    {tripStopIds.length > 0 && (
                       <button
                         type="button"
                         onClick={() => onSetPanelContext({ kind: 'trip' })}
                         className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B365D] hover:underline"
                       >
                         <Route className="h-3.5 w-3.5" />
-                        查看行程 ({tripStopIds.length}站) →
+                        行程 ({tripStopIds.length})
                       </button>
-                    ) : (
-                      <span className="text-[10px] text-[#A8A29E]">
-                        串联多站自动算最省钱通票
-                      </span>
                     )}
+                    <button type="button" aria-expanded={originQuery !== null}
+                        onClick={() => setOriginQuery(originQuery === null ? '' : null)}
+                        className="rounded-full bg-[#1B365D]/5 px-3 py-1.5 text-xs font-bold text-[#1B365D] transition hover:bg-[#1B365D]/10">
+                      {originQuery === null ? '查到这里的费用' : '收起'}
+                    </button>
                   </div>
 
+                  {originQuery !== null && (
+                    <div className="max-h-[30dvh] shrink-0 overflow-y-auto border-b border-stone-100 px-4 py-2">
+                      <input autoFocus value={originQuery} placeholder="从哪里出发？输入车站或景点"
+                        onChange={event => setOriginQuery(event.target.value)}
+                        onKeyDown={event => {
+                          if (event.nativeEvent.isComposing) return;
+                          if (event.key === 'Enter' && origins[0]) {
+                            event.preventDefault();
+                            compareFrom(origins[0].station);
+                          }
+                          if (event.key === 'Escape') setOriginQuery(null);
+                        }}
+                        className="w-full rounded-lg border border-stone-200 bg-[#FAF9F6] px-3 py-2 text-sm" />
+                      {origins.slice(0, 3).map(({station}) => (
+                        <button key={station.id} onClick={() => compareFrom(station)} className="block w-full truncate rounded-lg px-2 py-2 text-left text-xs font-semibold text-[#1B365D] transition hover:bg-stone-100">
+                          {shortName(station)} → {shortName(target)} · 比价
+                        </button>
+                      ))}
+                      {originQuery.trim() && !origins.length && <p className="mt-2 text-xs text-stone-500">请换一个出发地</p>}
+                    </div>
+                  )}
+                  {target.id === 'asahiyama-zoo' && (
+                    <button onClick={() => compareFrom(STATION_BY_ID.asahikawa)}
+                      className="bg-amber-50 px-4 py-2 text-left text-xs leading-relaxed text-amber-950 transition hover:bg-amber-100">
+                      从旭川站前 6 号站台换乘 41 / 47 路，约 40 分钟，巴士需另付费。查看票价 →
+                    </button>
+                  )}
                   {/* Station Railway Company Ownership & Serving Lines */}
-                  {stOps.length > 0 && (
-                    <div className="border-b border-[#F1EFEA] bg-[#FAF9F6]/70 px-4 py-2.5">
+                  {originQuery === null && stOps.length > 0 && (
+                    <div className="max-h-[18dvh] shrink-0 overflow-y-auto border-b border-[#F1EFEA] bg-[#FAF9F6]/70 px-4 py-2.5 lg:max-h-[32dvh]">
                       <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-[#57534E]">
                         <span className="inline-flex items-center gap-1">
                           <TrainFront className="h-3.5 w-3.5 text-[#1B365D]" />
@@ -1632,7 +1615,7 @@ export function HomeMapView({
             })()}
 
             {/* Active Drawn Pass Chips Bar */}
-            {overlaidPasses.length > 0 && (
+            {originQuery === null && overlaidPasses.length > 0 && (
               <div className="border-b border-[#F1EFEA] bg-white px-4 py-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1B365D]">
@@ -1688,13 +1671,18 @@ export function HomeMapView({
             <div className="flex-1 divide-y divide-[#F5F3EF] overflow-y-auto p-2.5">
               {panelData.items.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[#A8A29E]">
-                  暂未找到匹配的通票，可尝试换个城市或前往「全部通票」浏览。
+                  {panelContext.kind === 'station'
+                    ? '暂无关联通票。可将此站加入行程，分段核对接驳和单买费用。'
+                    : '未找到匹配结果。试试站名、景点，或输入「大阪到京都」查路线。'}
                 </div>
               ) : (
                 panelData.items.map(({ pass, access }) => {
                   const isOnMap = mapPassIds.includes(pass.id);
                   const isSolo = isOnMap && mapPassIds.length === 1;
-                  const minPrice = getMinAdultPrice(pass);
+                  const airportTicket = panelContext.kind === 'station'
+                    ? pass.variants.find(v => v.airportDestinations?.includes(panelContext.stationId))
+                    : undefined;
+                  const minPrice = airportTicket?.adultJpy ?? getMinAdultPrice(pass);
 
                   return (
                     <div
@@ -1735,7 +1723,7 @@ export function HomeMapView({
                               {currency === 'JPY'
                                 ? formatJpy(minPrice)
                                 : formatCny(minPrice, cnyRate)}
-                              {pass.variants.length > 1 ? '起' : ''}
+                              {!airportTicket && pass.variants.length > 1 ? '起' : ''}
                             </span>
                             <span>
                               {pass.validitySummary.replace(/（.*?）/g, '')}
@@ -1750,7 +1738,7 @@ export function HomeMapView({
                               }`}
                             >
                               {access === 'included'
-                                ? '全包可用'
+                                ? (panelContext.kind === 'station' ? '覆盖此站' : '包含线路')
                                 : access === 'surcharge'
                                   ? '特急需补券'
                                   : '部分需追加券'}

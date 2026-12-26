@@ -5,6 +5,7 @@ import type { MapStation } from '../map-topology';
  */
 export const STATIONS_KANTO: MapStation[] = [
   // ==================== 栃木 / 茨城 / 群马 / 埼玉（34 站） ====================
+  { id: 'kurihashi', name: '栗桥（JR 与东武接轨，直通特急不办理上下车）', jaName: '栗橋', region: 'kanto', coords: [139.694, 36.136], tier: 4 },
   { id: 'kuroiso', name: '黑矶', jaName: '黒磯', region: 'kanto', coords: [140.060, 36.970], tier: 3 },
   { id: 'nasushiobara', name: '那须盐原（那须高原）', jaName: '那須塩原', region: 'kanto', coords: [140.021, 36.932], tier: 2, spotType: 'onsen', aliases: ['那须高原', '那须动物王国'] },
   { id: 'yunishigawa', name: '汤西川温泉（雪屋祭）', jaName: '湯西川温泉', region: 'kanto', coords: [139.671, 36.925], tier: 3, spotType: 'onsen' },

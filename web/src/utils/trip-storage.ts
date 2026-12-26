@@ -72,7 +72,7 @@ export function parseShareStateFromUrl(): DecodedShareState | null {
     if (!rawTrip && !rawPasses) return null;
 
     const rawDays = Number(params.get('days') ?? '5');
-    const tripDays = [2, 3, 5, 6, 7, 10, 14].includes(rawDays)
+    const tripDays = [1, 2, 3, 5, 6, 7, 10, 14].includes(rawDays)
       ? rawDays
       : Math.max(1, Math.min(21, Number.isFinite(rawDays) ? Math.round(rawDays) : 5));
 

@@ -1,3 +1,5 @@
+import { matchesSearch, parseRoute, type RouteQuery } from './data/place-search';
+import { RoutePreview } from './components/RoutePreview';
 import {
   Suspense,
   lazy,
@@ -39,7 +41,6 @@ import {
   getMinAdultPrice,
   getMinDailyPrice,
   matchesScenario,
-  matchesSearch,
   type TravelScenario,
 } from './data';
 import {
@@ -120,6 +121,7 @@ const CATEGORY_ORDER: PassCategory[] = [
 
 export default function App() {
   // 顶层主 Tab：默认主页 = 地图找券（搜索 + 地图）；Tab B = 全部通票；Tab C = 省钱算账
+  const [preview, setPreview] = useState<RouteQuery | undefined>();
   const [mainTab, setMainTab] = useState<MainTab>('map');
 
   // Hydrate initial state from shared URL first, then localStorage
@@ -162,7 +164,7 @@ export default function App() {
         : { kind: 'none' }
   );
 
-  // Shared 572-station multi-day itinerary state (auto-persisted & synced with Tab 3)
+  // Shared multi-day itinerary state (auto-persisted & synced with Tab 3)
   const [tripStops, setTripStops] = useState<TripStop[]>(initialHydration.stops);
   const [tripDays, setTripDays] = useState<number>(initialHydration.tripDays);
   const [fareOverrides, setFareOverrides] = useState<Record<string, number>>(
@@ -375,7 +377,7 @@ export default function App() {
         return next;
       });
       pushToast(
-        jpy === null ? '已恢复该段官方参考估价' : `已将该段票价微调为 ${formatJpy(jpy)}，全部通票已实时重算`,
+        jpy === null ? '已恢复该段参考价' : `已将该段票价微调为 ${formatJpy(jpy)}，全部通票已实时重算`,
         'success'
       );
     },
@@ -627,8 +629,9 @@ export default function App() {
   ]);
 
   // Tab B autocomplete suggestions
+  const routeSuggestion = useMemo(() => parseRoute(inputValue), [inputValue]);
   const keywordSuggestions = useMemo(
-    () => getKeywordSuggestions(inputValue),
+    () => getKeywordSuggestions(inputValue, matchesSearch),
     [inputValue]
   );
 
@@ -737,8 +740,13 @@ export default function App() {
 
   const commitSearch = useCallback((term: string) => {
     const cleaned = term.trim();
-    setInputValue(cleaned);
-    setCommittedQuery(cleaned);
+    const route = parseRoute(cleaned);
+    if (route) {
+      setPreview(route);
+    } else {
+      setInputValue(cleaned);
+      setCommittedQuery(cleaned);
+    }
     setIsSearchFocused(false);
     searchInputRef.current?.blur();
   }, []);
@@ -899,13 +907,32 @@ export default function App() {
       >
       {/* Lightweight Feedback Toast */}
       <Toast toast={toast} />
+      {preview && (
+        <RoutePreview
+          query={preview}
+          currency={currency}
+          cnyRate={cnyRate}
+          lastStation={STATION_BY_ID[tripStops.at(-1)?.stationId ?? '']}
+          onClose={() => setPreview(undefined)}
+          onAdd={(ids) => {
+            const last = tripStops.at(-1);
+            const day = last?.day ?? 1;
+            const next = ids.slice(last?.stationId === ids[0] ? 1 : 0);
+            setTripStops([...tripStops, ...next.map(stationId => ({ stationId, day }))]);
+            if (!last) setTripDays(1);
+            setPreview(undefined);
+            setMainTab('planner');
+            window.scrollTo({ top: 0, behavior: 'instant' });
+          }}
+        />
+      )}
 
       {/* Top Sticky Navbar with Prominent Main Tabs */}
       <header className="sticky top-0 z-30 border-b border-[#E7E5E0]/95 bg-[#FAF9F6]/92 backdrop-blur-md">
         {isOffline && (
           <div className="flex items-center justify-center gap-1.5 bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-950">
             <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
-            离线模式 · 已缓存的 77 款通票、762 站数据与本地行程均可正常查阅与算账
+            离线模式 · 已缓存的 {ALL_PASSES.length} 款通票、站点数据与本地行程均可正常查阅与算账
           </div>
         )}
         {swUpdateWorker && !isOffline && (
@@ -1094,6 +1121,7 @@ export default function App() {
       {/* ==================== TAB 1 (主页): 地图找券 ==================== */}
       {mainTab === 'map' && (
         <HomeMapView
+          onPreviewRoute={setPreview}
           currency={currency}
           cnyRate={cnyRate}
           mapPassIds={mapPassIds}
@@ -1121,7 +1149,7 @@ export default function App() {
         />
       )}
 
-      {/* ==================== TAB 2 (Tab B): 全部通票 (77) ==================== */}
+      {/* ==================== TAB 2 (Tab B): 全部通票 ==================== */}
       {mainTab === 'passes' && (
         <>
           {/* Compact Search Bar & Scenarios Header */}
@@ -1131,7 +1159,7 @@ export default function App() {
                 日本全国交通通票大全（{ALL_PASSES.length} 款）
               </h1>
               <p className="mt-1.5 text-xs text-[#78716C] sm:text-sm">
-                2026.12 官方费率核对 · 卡片内可直接切换天数看单人价 · 点「地图」一键回主页看线路覆盖
+                按目的地查覆盖，或输入两地比较单买和用券费用。
               </p>
 
               {/* Two-stage Spotlight Search Box */}
@@ -1190,7 +1218,7 @@ export default function App() {
                     placeholder={
                       activeScenario
                         ? '输入关键词后按 Enter 进一步筛选…'
-                        : '搜目的地、线路或通票… 如 河口湖、白川乡、小田急'
+                        : '搜景点、通票或路线，如 关西机场到京都'
                     }
                     className="w-full min-w-0 bg-transparent py-1 text-sm text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none sm:text-[15px]"
                   />
@@ -1257,15 +1285,15 @@ export default function App() {
                                 <Search className="h-3.5 w-3.5" />
                               </span>
                               <div className="min-w-0 text-sm">
-                                <span className="text-[#57534E]">筛选全部含 </span>
+                                <span className="text-[#57534E]">{routeSuggestion ? '比价 ' : '搜索 '}</span>
                                 <strong className="font-bold text-[#1C1917]">
                                   “{inputValue.trim()}”
                                 </strong>
-                                <span className="text-[#57534E]"> 的通票</span>
+
                               </div>
                             </div>
                             <span className="shrink-0 rounded-full bg-[#FAF9F6] px-2.5 py-0.5 text-xs font-semibold text-[#1B365D] ring-1 ring-inset ring-[#E7E5E0]">
-                              共 {autocompleteMatchCount} 款 · 回车确认
+                              {routeSuggestion ? '查看路线' : '共 ' + autocompleteMatchCount + ' 款'} · 回车确认
                             </span>
                           </button>
 
@@ -1849,7 +1877,7 @@ export default function App() {
                 行程省钱算账
               </h1>
               <p className="mt-1 text-xs text-[#78716C] sm:text-sm">
-                按 1 位成人单价实时比对全站 {ALL_PASSES.length} 款通票与双券组合，推荐方案可一键投射到主页地图
+                添加两站即可比价，也可以直接输入「关西机场到京都」。
               </p>
             </div>
           </div>
@@ -1861,6 +1889,7 @@ export default function App() {
             }
           >
             <TripSavingsView
+              onPreviewRoute={setPreview}
               currency={currency}
               cnyRate={cnyRate}
               fxUpdatedLabel={fxUpdatedLabel}

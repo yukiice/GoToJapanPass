@@ -1,3 +1,4 @@
+import { eligibleVariant, isSingleRide, singleRideVariant } from './ticket-rules';
 import { ALL_PASSES } from './index';
 import type { PassItem, RegionId } from '../types/pass';
 
@@ -40,9 +41,9 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'nrt-tokyo-nex',
     region: 'kanto',
-    label: '成田机场 ↔ 东京 / 新宿（特快）',
+    label: '成田机场 ↔ 东京站（N’EX 特快）',
     modeLabel: '机场特快',
-    oneWayJpy: 3070,
+    oneWayJpy: 3140,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -51,8 +52,6 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
       { passId: 'jr-east-pass-unified' },
       { passId: 'jr-tokyo-wide-pass' },
       { passId: 'jr-nex-round-trip' },
-      { passId: 'keisei-skyliner-subway' },
-      { passId: 'greater-tokyo-pass', surchargeJpy: 1300 },
     ],
   },
   {
@@ -111,7 +110,6 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-tokyo-wide-pass' },
-      { passId: 'odakyu-fuji-hakone', surchargeJpy: 0 },
     ],
   },
   {
@@ -238,7 +236,6 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     supportsRoundTrip: false,
     coveredBy: [
       { passId: 'jrc-takayama-hokuriku' },
-      { passId: 'shoryudo-bus-pass' },
     ],
   },
   {
@@ -275,16 +272,11 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'kix-osaka-namba',
     region: 'kansai',
-    label: '关西机场 ↔ 大阪难波 / 新大阪',
+    label: '关西机场 ↔ 大阪难波（南海 Rapi:t）',
     modeLabel: '机场特快',
-    oneWayJpy: 1500,
+    oneWayJpy: 1450,
     supportsRoundTrip: true,
     coveredBy: [
-      { passId: 'jr-pass-national' },
-      { passId: 'jrw-west-qr-kansai-area' },
-      { passId: 'jrw-kansai-wide' },
-      { passId: 'jrw-kansai-hiroshima' },
-      { passId: 'jrw-haruka-one-way' },
       { passId: 'nankai-rapit-ticket' },
       { passId: 'nankai-all-line-2day', surchargeJpy: 520 },
       { passId: 'kansai-railway-pass-lite', surchargeJpy: 520 },
@@ -388,9 +380,9 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'cts-sapporo-otaru',
     region: 'hokkaido',
-    label: '新千岁机场 ↔ 札幌 ↔ 小樽（快速 Airport）',
+    label: '新千岁机场 ↔ 小樽（快速 Airport 直通自由席）',
     modeLabel: 'JR 快速',
-    oneWayJpy: 1950,
+    oneWayJpy: 2040,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -406,7 +398,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'hokkaido',
     label: '札幌 ↔ 登别（特急北斗号）',
     modeLabel: 'JR 特急',
-    oneWayJpy: 4780,
+    oneWayJpy: 4890,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -421,7 +413,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'hokkaido',
     label: '札幌 ↔ 函馆（特急北斗号）',
     modeLabel: 'JR 特急',
-    oneWayJpy: 9440,
+    oneWayJpy: 9770,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -457,7 +449,6 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
       { passId: 'jr-kyushu-all' },
       { passId: 'jr-kyushu-northern' },
       { passId: 'sanyo-sanin-northern-kyushu' },
-      { passId: 'kyushu-sunq-pass' },
     ],
   },
   {
@@ -472,7 +463,6 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
       { passId: 'jr-kyushu-all' },
       { passId: 'jr-kyushu-northern' },
       { passId: 'sanyo-sanin-northern-kyushu' },
-      { passId: 'kyushu-sunq-pass' },
     ],
   },
   {
@@ -487,7 +477,6 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
       { passId: 'jr-kyushu-all' },
       { passId: 'jr-kyushu-northern' },
       { passId: 'sanyo-sanin-northern-kyushu' },
-      { passId: 'kyushu-sunq-pass' },
     ],
   },
   {
@@ -500,7 +489,6 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     coveredBy: [
       { passId: 'jr-pass-national' },
       { passId: 'jr-kyushu-all' },
-      { passId: 'kyushu-sunq-pass' },
     ],
   },
   {
@@ -596,6 +584,7 @@ export interface EvaluatedPlan {
   passes: PassItem[];
   variantLabels: string[];
   passCostJpy: number;
+  childPassCostJpy: number;
   uncoveredCashJpy: number;
   surchargeJpy: number;
   totalCostJpy: number;
@@ -614,16 +603,9 @@ function pickBestVariantForDays(
   tripDays: number,
   selectedLegs: SelectedTripLeg[]
 ) {
-  let pool = pass.variants;
-
-  // 若包含成田机场往返（count >= 2），京成联票优先匹配“往返”规格
-  if (pass.id === 'keisei-skyliner-subway') {
-    const nrtLeg = selectedLegs.find((l) => l.legId === 'nrt-tokyo-nex');
-    if (nrtLeg && nrtLeg.count >= 2) {
-      const roundTripPool = pool.filter((v) => v.label.includes('往返'));
-      if (roundTripPool.length > 0) pool = roundTripPool;
-    }
-  }
+  const stops = new Set(selectedLegs.flatMap(l => CLASSIC_LEG_STOP_PAIRS[l.legId] ?? []));
+  let pool = pass.variants.filter(v => eligibleVariant(pass, v, stops));
+  if (!pool.length) return null;
 
   // 若包含跨城（大阪↔名古屋），近铁优先匹配 5 日全线版
   if (pass.id === 'kintetsu-rail-pass') {
@@ -638,17 +620,15 @@ function pickBestVariantForDays(
   if (dated.length === 0) {
     return pool.reduce((a, b) => (a.adultJpy <= b.adultJpy ? a : b));
   }
-  const covering = dated.filter((v) => (v.days as number) >= tripDays);
+  // Quick mode has no travel dates. For daily bundles count purchased days.
+  // For return journeys assume outbound and return can span the whole trip.
+  const requiredDays = Math.max(1, ...selectedLegs.map(({ legId, count }) =>
+    LEG_BY_ID[legId].supportsRoundTrip ? (count > 1 ? tripDays : 1) : count));
+  const covering = dated.filter(v => (v.days ?? 0) >= requiredDays);
   if (covering.length > 0) {
     return covering.reduce((a, b) => (a.adultJpy <= b.adultJpy ? a : b));
   }
-  return dated.reduce((best, curr) => {
-    if ((curr.days ?? 0) > (best.days ?? 0)) return curr;
-    if ((curr.days ?? 0) === (best.days ?? 0) && curr.adultJpy < best.adultJpy) {
-      return curr;
-    }
-    return best;
-  });
+  return null;
 }
 
 function evaluateCombo(
@@ -663,11 +643,21 @@ function evaluateCombo(
   if (passes.length === 0) return null;
 
   let passCostJpy = 0;
+  let childPassCostJpy = 0;
   const variantLabels: string[] = [];
   for (const p of passes) {
-    const v = pickBestVariantForDays(p, tripDays, selectedLegs);
-    passCostJpy += v.adultJpy;
-    variantLabels.push(`${p.name}（${v.label}）`);
+    const relevant = selectedLegs.filter(l => LEG_BY_ID[l.legId]?.coveredBy.some(c => c.passId === p.id));
+    const rides = relevant.reduce((sum, l) => sum + l.count, 0);
+    const [from, to] = CLASSIC_LEG_STOP_PAIRS[relevant[0]?.legId] ?? [];
+    const single = isSingleRide(p);
+    const v = single ? singleRideVariant(p, from, to) : pickBestVariantForDays(p, tripDays, relevant);
+    if (!v) return null;
+    if (p.id === 'keikyu-haneda-subway' && relevant.some(l => l.legId === 'hnd-tokyo' && l.count > 2)) return null;
+    if (p.id === 'jr-nex-round-trip' && (rides !== 2 || tripDays > 14)) return null;
+    const quantity = single ? rides : 1;
+    passCostJpy += v.adultJpy * quantity;
+    childPassCostJpy += (v.childJpy ?? Math.round(v.adultJpy / 2)) * quantity;
+    variantLabels.push(p.name + '（' + v.label + '）' + (single ? ' × ' + quantity : ''));
   }
 
   let uncoveredCashJpy = 0;
@@ -704,6 +694,7 @@ function evaluateCombo(
     passes,
     variantLabels,
     passCostJpy,
+    childPassCostJpy,
     uncoveredCashJpy,
     surchargeJpy,
     totalCostJpy,
@@ -791,7 +782,7 @@ export function evaluateTripSavings(
   return {
     cashTotalJpy,
     plans: sorted.slice(0, 5),
-    bestPlan: sorted[0] ?? null,
+    bestPlan: sorted[0]?.savingJpy > 0 ? sorted[0] : null,
     nationalJrBenchmark,
   };
 }
@@ -832,7 +823,7 @@ const CLASSIC_LEG_STOP_PAIRS: Record<string, string[]> = {
   'kurokawa-takachiho-bus': ['hakata', 'kurokawa', 'takachiho'],
 };
 
-/** 将热门 33 段快算行程一键转换为 762 站按天自由连线（便于投射地图与滑动窗口优化） */
+/** 将热门 33 段快算行程一键转换为按天自由连线（便于投射地图与滑动窗口优化） */
 export function convertClassicLegsToStops(
   selectedLegs: SelectedTripLeg[],
   tripDays: number

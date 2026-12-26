@@ -17,7 +17,7 @@ export const STATIONS_NORTH: MapStation[] = [
   { id: 'kitami', name: '北见', jaName: '北見', region: 'hokkaido', coords: [143.898, 43.806], tier: 3 },
   { id: 'engaru', name: '远轻（太阳之丘）', jaName: '遠軽', region: 'hokkaido', coords: [143.520, 44.060], tier: 4 },
   { id: 'kamikawa', name: '上川（层云峡温泉）', jaName: '上川・層雲峡', region: 'hokkaido', coords: [142.770, 43.848], tier: 3, spotType: 'onsen', aliases: ['层云峡', '黑岳缆车'] },
-  { id: 'asahikawa', name: '旭川（旭山动物园）', jaName: '旭川', region: 'hokkaido', coords: [142.358, 43.763], tier: 1, aliases: ['旭川动物园', '旭山动物园'] },
+  { id: 'asahikawa', name: '旭川（换乘动物园巴士）', jaName: '旭川', region: 'hokkaido', coords: [142.358, 43.763], tier: 1, aliases: ['旭川站'] },
   { id: 'biei', name: '美瑛（白金青池口）', jaName: '美瑛', region: 'hokkaido', coords: [142.463, 43.589], tier: 2, spotType: 'scenic', aliases: ['青池', '白须瀑布', '拼布之路'] },
   { id: 'bibaushi', name: '美马牛（四季彩之丘）', jaName: '美馬牛・四季彩の丘', region: 'hokkaido', coords: [142.441, 43.516], tier: 3, spotType: 'scenic', aliases: ['四季彩之丘'] },
   { id: 'kamifurano', name: '上富良野（日之出公园）', jaName: '上富良野', region: 'hokkaido', coords: [142.468, 43.457], tier: 3, spotType: 'scenic', aliases: ['云霄飞车之路'] },

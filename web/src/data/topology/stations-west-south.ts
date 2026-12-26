@@ -69,7 +69,7 @@ export const STATIONS_WEST_SOUTH: MapStation[] = [
   { id: 'kokura', name: '小仓（小仓城 / 旦过市场 / 皿仓山）', jaName: '小倉', region: 'kyushu', coords: [130.883, 33.887], tier: 2, aliases: ['小仓城', '皿仓山夜景'] },
   { id: 'yahata-kawachi', name: '八幡（河内藤园紫藤隧道口）', jaName: '八幡・河内藤園口', region: 'kyushu', coords: [130.809, 33.868], tier: 3, spotType: 'scenic', aliases: ['河内藤园'] },
   { id: 'nanzoin', name: '城户南藏院前（世界最大青铜卧佛）', jaName: '城戸南蔵院前', region: 'kyushu', coords: [130.573, 33.620], tier: 3, spotType: 'shrine', aliases: ['南藏院', '卧佛'] },
-  { id: 'hakata', name: '博多 / 福冈（运河城 / 天神 / 福冈机场）', jaName: '博多・福岡天神', region: 'kyushu', coords: [130.421, 33.590], tier: 1, aliases: ['福冈', '博多', '福冈天神', '福冈机场', '博多运河城', '福冈塔', '大濠公园'] },
+  { id: 'hakata', name: '博多 / 福冈（运河城）', jaName: '博多・福岡天神', region: 'kyushu', coords: [130.421, 33.590], tier: 1, aliases: ['福冈', '博多', '博多运河城'] },
   { id: 'itoshima', name: '筑前前原（糸岛夫妻岩 / 海上秋千口）', jaName: '筑前前原・糸島口', region: 'kyushu', coords: [130.199, 33.556], tier: 2, spotType: 'scenic', aliases: ['糸岛', '樱井二见浦', '白色鸟居'] },
   { id: 'futsukaichi', name: '二日市（二日市温泉）', jaName: '二日市', region: 'kyushu', coords: [130.517, 33.496], tier: 3, spotType: 'onsen' },
   { id: 'dazaifu', name: '太宰府（太宰府天满宫 / 隈研吾星巴克）', jaName: '太宰府天満宮', region: 'kyushu', coords: [130.531, 33.519], tier: 2, spotType: 'shrine', aliases: ['太宰府天满宫', '九州国立博物馆'] },

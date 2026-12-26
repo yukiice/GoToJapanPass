@@ -239,11 +239,11 @@ export const KANTO_PASSES: PassItem[] = [
     expressPolicy: 'surcharge_needed',
     updateTag: '2025.10 调价',
     variants: [
-      { label: '新宿出发 2日', adultJpy: 7100, childJpy: 1600, days: 2 },
-      { label: '新宿出发 3日', adultJpy: 7500, childJpy: 1850, days: 3 },
-      { label: '町田出发 2日', adultJpy: 6820, childJpy: 1600, days: 2 },
-      { label: '小田原出发 2日（仅箱根区）', adultJpy: 6000, childJpy: 1500, days: 2, note: '适合搭 JR/新干线到小田原' },
-      { label: '小田原出发 3日（仅箱根区）', adultJpy: 6400, childJpy: 1750, days: 3 },
+      { origin: 'shinjuku', label: '新宿出发 2日', adultJpy: 7100, childJpy: 1600, days: 2 },
+      { origin: 'shinjuku', label: '新宿出发 3日', adultJpy: 7500, childJpy: 1850, days: 3 },
+      { origin: 'machida', label: '町田出发 2日', adultJpy: 6820, childJpy: 1600, days: 2 },
+      { origin: 'odawara', label: '小田原出发 2日（仅箱根区）', adultJpy: 6000, childJpy: 1500, days: 2, note: '适合搭 JR/新干线到小田原' },
+      { origin: 'odawara', label: '小田原出发 3日（仅箱根区）', adultJpy: 6400, childJpy: 1750, days: 3 },
     ],
     includedLines: [
       '小田急线往返 1 次（出发站 ↔ 小田原）',
@@ -298,7 +298,7 @@ export const KANTO_PASSES: PassItem[] = [
     ticketFormats: ['实体票', '电子票'],
     expressPolicy: 'surcharge_needed',
     variants: [
-      { label: '新宿出发 连续 3 日', adultJpy: 11100, childJpy: 3600, days: 3 },
+      { origin: 'shinjuku', label: '新宿出发 连续 3 日', adultJpy: 11100, childJpy: 3600, days: 3 },
     ],
     includedLines: [
       '小田急线（新宿 ↔ 小田原）往返或单程 + 中央高速巴士（新宿 ↔ 河口湖，视走法）',
@@ -326,9 +326,9 @@ export const KANTO_PASSES: PassItem[] = [
     ticketFormats: ['实体票', '电子票（EMot）'],
     expressPolicy: 'surcharge_needed',
     variants: [
-      { label: '新宿出发 1日', adultJpy: 1640, childJpy: 430, days: 1 },
-      { label: '町田出发 1日', adultJpy: 1180, childJpy: 430, days: 1 },
-      { label: '藤泽出发 1日（仅自由区）', adultJpy: 810, childJpy: 410, days: 1 },
+      { origin: 'shinjuku', label: '新宿出发 1日', adultJpy: 1640, childJpy: 430, days: 1 },
+      { origin: 'machida', label: '町田出发 1日', adultJpy: 1180, childJpy: 430, days: 1 },
+      { origin: 'fujisawa', label: '藤泽出发 1日（仅自由区）', adultJpy: 810, childJpy: 410, days: 1 },
     ],
     includedLines: [
       '小田急线往返 1 次（出发站 ↔ 藤泽）',

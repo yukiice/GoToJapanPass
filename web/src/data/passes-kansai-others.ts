@@ -206,8 +206,8 @@ export const KANSAI_AND_OTHER_PASSES: PassItem[] = [
     ticketFormats: ['电子 QR（直扫进站）', '实体票'],
     expressPolicy: 'included',
     variants: [
-      { label: '标准座 Regular Seat（单程）', adultJpy: 1410, days: 1, note: '线上/OTA 预购常享优惠价' },
-      { label: '商务座 Super Seat（单程）', adultJpy: 1590, days: 1 },
+      { label: '标准座 Regular Seat（单程）', airportDestinations: ['namba'], adultJpy: 1410, days: 1, note: '线上/OTA 预购常享优惠价' },
+      { label: '商务座 Super Seat（单程）', airportDestinations: ['namba'], adultJpy: 1590, days: 1 },
     ],
     includedLines: ['南海机场线/本线特急 Rapi:t 全车指定席（关西机场 ↔ 临空城 ↔ 堺 ↔ 天下茶屋 ↔ 新今宫 ↔ 难波，约 34–40 分钟）'],
     keyDestinations: ['关西机场', '大阪难波', '心斋桥', '新今宫', '天下茶屋', '临空城'],
@@ -292,7 +292,7 @@ export const KANSAI_AND_OTHER_PASSES: PassItem[] = [
     ticketFormats: ['车站磁卡', '电子 QR'],
     expressPolicy: 'local_only',
     variants: [
-      { label: '周末/节假日 1日（Enjoy Eco）', adultJpy: 620, childJpy: 310, days: 1, note: '车站 ticket machine 现买超便宜' },
+      { label: '周末/节假日 1日（Enjoy Eco）', weekendOnly: true, adultJpy: 620, childJpy: 310, days: 1, note: '车站 ticket machine 现买超便宜' },
       { label: '平日 1日（Enjoy Eco）', adultJpy: 820, childJpy: 310, days: 1 },
       { label: '游客版 1日（Metro + Bus）', adultJpy: 1000, days: 1 },
       { label: '游客版 2日（Metro + Bus）', adultJpy: 1700, days: 2 },

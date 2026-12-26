@@ -145,7 +145,8 @@ export function buildItineraryMarkdown({
     const bd = savesMoney && best ? best.legBreakdown[idx] : undefined;
     const fareNote = leg.isCustomFare
       ? `${fmtShort(leg.oneWayJpy)}（已微调，原估 ${fmtShort(leg.estimatedOneWayJpy)}）`
-      : fmtShort(leg.oneWayJpy);
+      : fmtShort(leg.oneWayJpy) + (leg.fareSource === 'estimate' ? '（里程估价）' :
+        leg.sourceUrl ? '（[票价来源](' + leg.sourceUrl + ')）' : '（参考）');
     const covText = !bd
       ? '单买/IC卡'
       : bd.status === 'included'

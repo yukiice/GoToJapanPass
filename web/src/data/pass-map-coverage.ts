@@ -16,9 +16,11 @@ export interface PassMapCoverage {
 }
 
 /**
- * 全部 77 款通票精确地图覆盖映射（与 ALL_PASSES 100% 一一对应）
+ * 通票地图覆盖映射（与 ALL_PASSES 100% 一一对应）
  */
 export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
+  'sapporo-subway-day': { included: ['subway-sapporo'] },
+  'fukuoka-subway-day': { included: ['subway-fukuoka'] },
   // ==================== 全国 & 跨社 JR（5 款） ====================
   'jr-pass-national': {
     included: [
@@ -187,6 +189,8 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
       'jr-hakuba-oito',
       'jr-joban',
       'jr-joban-tohoku',
+      'jr-nikko-through',
+      'tobu-nikko-through',
       'jr-nikko',
       'shink-tohoku-south',
       'shink-tohoku-mid',
@@ -299,6 +303,8 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
       'jr-hakuba-oito',
       'jr-joban',
       'jr-joban-tohoku',
+      'jr-nikko-through',
+      'tobu-nikko-through',
       'jr-nikko',
       'shink-tohoku-south',
       'shink-tohoku-mid',
@@ -357,6 +363,8 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
       'jr-koumi-kiyosato',
       'private-fujikyu',
       'jr-joban',
+      'jr-nikko-through',
+      'tobu-nikko-through',
       'jr-nikko',
       'private-tobu-kinugawa',
     ],
@@ -429,6 +437,12 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
   },
 
   // ==================== JR 西日本（12 款） ====================
+  'jrw-kansai-mini': {
+    included: ['jrw-kansai-core', 'jrw-yumesaki-usj', 'jrw-kobe-mini'],
+    surcharge: ['jrw-haruka'],
+    excludedWarning: ['shink-tokaido-kyoto-osaka', 'shink-sanyo-east'],
+    excludedNote: '仅限指定区域普通及快速列车，HARUKA 需另购特急券。',
+  },
   'jrw-west-qr-kansai-area': {
     included: ['jrw-kansai-core', 'jrw-kobe-himeji', 'jrw-biwako', 'jrw-yumesaki-usj', 'jrw-sagano', 'jrw-haruka', 'jrw-thunderbird'],
     excludedWarning: ['shink-tokaido-kyoto-osaka', 'shink-sanyo-east'],
@@ -1012,6 +1026,14 @@ export function getPassesCoveringStation(stationId: string): StationPassHit[] {
   for (const pass of ALL_PASSES) {
     const cov = PASS_MAP_COVERAGE[pass.id];
     if (!cov) continue;
+    if (pass.id === 'fukuoka-subway-day' && stationId === 'momochihama') continue;
+    if (pass.id === 'odakyu-enoshima-kamakura' && ['odawara', 'hakone-yumoto'].includes(stationId)) continue;
+    if (pass.variants.some(v => v.airportDestinations)) {
+      if (stationId === 'kix' || pass.variants.some(v => v.airportDestinations?.includes(stationId))) {
+        hits.push({ pass, access: 'included' });
+      }
+      continue;
+    }
 
     const hasStationIn = (corridorIds?: string[]) =>
       Boolean(

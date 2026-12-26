@@ -246,7 +246,7 @@ export const JR_PASSES: PassItem[] = [
     ticketFormats: ['实体票'],
     expressPolicy: 'included',
     variants: [
-      { label: '14日内往返（普通车指定席）', adultJpy: 5200, childJpy: 2600, days: 2, note: '单程约 2,600 日元' },
+      { label: '14日内往返（普通车指定席）', adultJpy: 5200, childJpy: 2600, days: 14, note: '单程约 2,600 日元' },
     ],
     includedLines: [
       '成田特快 N\'EX 全车指定席（成田机场第1/第2·3候机楼 ↔ 东京/品川/涩谷/新宿/池袋/横滨/大船）',
@@ -482,6 +482,28 @@ export const JR_PASSES: PassItem[] = [
 
   // ==================== JR 西日本 ====================
   {
+    id: 'jrw-kansai-mini',
+    code: 'JRW-13',
+    name: 'JR 西日本 关西迷你铁路周游券',
+    jaName: '関西ミニパス',
+    enName: 'Kansai Mini Pass',
+    issuer: 'JR 西日本',
+    brandColor: '#0072BC',
+    regions: ['kansai'],
+    category: 'jr_regional',
+    validitySummary: '连续 3 日',
+    eligibility: 'foreign_temporary',
+    ticketFormats: ['海外兑换券'],
+    expressPolicy: 'surcharge_needed',
+    variants: [{ label: '3 日券', adultJpy: 3000, childJpy: 1500, days: 3 }],
+    includedLines: ['指定区域内 JR 西日本普通、快速及新快速列车，含关空快速'],
+    keyDestinations: ['关西机场', '大阪', '环球城', '京都', '奈良', '神户'],
+    surchargeNotes: ['乘 HARUKA 等特急需另购特急券。比价仅计入已匹配的普通、快速及新快速区间。'],
+    exclusions: ['不含新干线、地铁和私铁，购买前请核对官方区域图。'],
+    keywords: ['关西迷你', 'Kansai Mini Pass', '关空快速'],
+    popularity: 89,
+  },
+  {
     id: 'jrw-west-qr-kansai-area',
     code: 'JRW-01',
     name: 'WEST QR 关西地区铁路周游券',
@@ -504,10 +526,10 @@ export const JR_PASSES: PassItem[] = [
     ],
     includedLines: [
       '关西圈 JR 在来线普通/快速/新快速（关西机场、大阪、京都、奈良、神户、姬路、和歌山、敦贺、宇治）',
-      '关空特急 Haruka 普通车指定席/自由席（按版本规定）',
+      '关空特急 HARUKA 自由席，另有 2 次普通车指定席预约额度',
     ],
     keyDestinations: ['关西机场', '大阪', '京都', '奈良', '神户', '姬路', '宇治', '和歌山', '敦贺'],
-    surchargeNotes: ['原纸质磁卡关西地区通票已于 2026.09.30 停售', '除 Haruka 外乘坐其他特急需另购特急券'],
+    surchargeNotes: ['原纸质磁卡关西地区通票已于 2026.09.30 停售', '不适用于 HARUKA 以外的特急。使用 WEST QR 需联网智能手机。'],
     exclusions: ['不含所有新干线', '不含大阪地铁与关西私铁'],
     keywords: ['关西地区通票', 'west qr', 'haruka', '姬路', '奈良'],
     popularity: 92,
@@ -802,11 +824,11 @@ export const JR_PASSES: PassItem[] = [
     expressPolicy: 'included',
     updateTag: '2026.11 调价',
     variants: [
-      { label: '关西机场 ↔ 天王寺（单程）', adultJpy: 1600, childJpy: 800, days: 1 },
-      { label: '关西机场 ↔ 大阪 / 新大阪（单程）', adultJpy: 1900, childJpy: 950, days: 1 },
-      { label: '关西机场 ↔ 奈良（单程）', adultJpy: 2200, childJpy: 1100, days: 1 },
-      { label: '关西机场 ↔ 神户（单程）', adultJpy: 2300, childJpy: 1150, days: 1 },
-      { label: '关西机场 ↔ 京都（单程）', adultJpy: 2700, childJpy: 1350, days: 1, note: '2026.11 由 2,200 调至 2,700' },
+      { label: '关西机场 ↔ 天王寺（单程）', airportDestinations: ['tennoji'], adultJpy: 1600, childJpy: 800, days: 1 },
+      { label: '关西机场 ↔ 大阪 / 新大阪（单程）', airportDestinations: ['osaka', 'shin-osaka'], adultJpy: 1900, childJpy: 950, days: 1 },
+      { label: '关西机场 ↔ 奈良（单程）', airportDestinations: ['nara'], adultJpy: 2200, childJpy: 1100, days: 1 },
+      { label: '关西机场 ↔ 神户（单程）', airportDestinations: ['kobe'], adultJpy: 2300, childJpy: 1150, days: 1 },
+      { label: '关西机场 ↔ 京都（单程）', airportDestinations: ['kyoto'], adultJpy: 2700, childJpy: 1350, days: 1, note: '2026.11 由 2,200 调至 2,700' },
     ],
     includedLines: [
       '关西机场特快 HARUKA 普通车指定席/自由席（关西机场直达天王寺/大阪/新大阪/京都）',

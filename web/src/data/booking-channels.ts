@@ -23,10 +23,25 @@ export interface PassBookingGuide {
 }
 
 /**
- * 2026 官方购票与指定席预约直达指引（覆盖全站 77 款日本交通通票）
+ * 2026 官方购票与指定席预约直达指引（覆盖全站日本交通通票）
  */
 export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
   const id = pass.id;
+
+  if (id === 'sapporo-subway-day' || id === 'fukuoka-subway-day') {
+    const sapporo = id === 'sapporo-subway-day';
+    return {
+      officialLinks: [{
+        label: pass.issuer + ' · 票价与购票地点',
+        url: sapporo ? 'https://www.city.sapporo.jp/st/s109/23564.html#ichinichi'
+          : 'https://subway.city.fukuoka.lg.jp/eng/fare/one/',
+        note: pass.includedLines[0],
+      }],
+      seatPolicy: { level: 'none', badge: '地铁无需预约', advanceWindow: '乘车当天购买', detail: pass.validitySummary },
+      pickupMethod: '在市营地铁站自动售票机购买。',
+      actionTips: [...pass.surchargeNotes, ...pass.exclusions],
+    };
+  }
 
   // 1. 全国版 JR Pass
   if (id === 'jr-pass-national') {
@@ -142,6 +157,19 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
     };
   }
 
+  if (id === 'jrw-kansai-mini') {
+    return {
+      officialLinks: [{
+        label: 'JR 西日本 · 关西迷你周游券使用范围与兑换地点',
+        url: 'https://www.westjr.co.jp/travel-information/en/tickets-passes/jrwest-rail-pass/kansaimini/',
+        note: '购买前确认可用线路和兑换车站。',
+      }],
+      seatPolicy: { level: 'none', badge: '普通、快速及新快速', advanceWindow: '海外预购', detail: pass.surchargeNotes[0] },
+      pickupMethod: '在海外指定旅行社购买兑换券，携带护照及兑换凭证至指定车站换票。',
+      actionTips: [...pass.surchargeNotes, ...pass.exclusions],
+    };
+  }
+
   // 3. JR 西日本体系（含 WEST QR、关西广域、山阳山阴、HARUKA、濑户内等）
   if (id.startsWith('jrw-') || id === 'sanyo-sanin-northern-kyushu') {
     const isWestQr = id === 'jrw-west-qr-kansai-area';
@@ -150,35 +178,41 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       officialLinks: [
         {
           label: 'JR 西日本官方线上预订（Online Train Reservation）',
-          url: 'https://www.westjr.co.jp/global/en/ticket/pass/',
-          note: '官方直购享实时划座（HARUKA / 山阳新干线 / 雷鸟 / 东方白鹳），支持手机二维码取票',
+          url: isWestQr ? 'https://www.westjr.co.jp/global/en/ticket/westqr/kansaiarea/'
+            : isHaruka ? 'https://www.westjr.co.jp/travel-information/en/tickets-passes/oneway/haruka/'
+            : 'https://www.westjr.co.jp/global/en/ticket/pass/',
+          note: isHaruka ? '按目的地选择单程票，往返需分别购票。'
+            : isWestQr ? '查看适用车站、扫码乘车和指定席预约方法。'
+            : '请按通票适用范围核对列车、座席和取票方法。',
         },
         ...(isWestQr
           ? [
               {
                 label: 'WEST QR 手机扫码乘车使用指南',
-                url: 'https://www.westjr.co.jp/global/sc/ticket/pass/one_way/haruka/',
+                url: 'https://www.westjr.co.jp/global/en/ticket/westqr/',
                 note: '免排队换实体票，抵日后在手机激活二维码直接刷专用扫码闸机',
               },
             ]
           : []),
       ],
       seatPolicy: {
-        level: isWestQr ? 'none' : 'recommended',
+        level: 'recommended',
         badge: isWestQr
-          ? '扫码直刷 · 仅乘自由席'
+          ? '扫码乘车 · HARUKA 指定席可预约 2 次'
           : isHaruka
             ? '建议换票时顺手划 HARUKA 指定席'
             : '支持绿色售票机多次免费划指定席',
         advanceWindow: '乘车日前 30 天开放线上预约',
         detail: isWestQr
-          ? 'WEST QR 仅需手机亮码过闸，不含指定席（搭 HARUKA 仅可坐自由席车厢）。'
-          : '山阳新干线（含 Nozomi / Mizuho）、城崎温泉特急、黑潮号与雷鸟号均可在官网或车站绿色售票机免费划座。',
+          ? '可通过 WEST QR 使用网站预约两次 HARUKA 普通车指定席。专用车厢满座时可乘自由席。'
+          : isHaruka ? '适用 HARUKA 普通车指定席及自由席。前往奈良或神户需换乘 JR 在来线。'
+          : '请在通票适用范围内选择列车，在官网或车站绿色售票机办理指定席预约。',
       },
       pickupMethod: isWestQr
         ? '无需线下换票！购买后在手机网页绑定账号，启用当日点击激活二维码直接过扫码闸机。'
         : '关西机场站 2 楼直接找白色/绿色「带护照扫描器」的自助售票机扫码取票，避开人工大长队。',
-      actionTips: [
+      actionTips: isHaruka ? ['请确认所购票种的目的地区域及换乘车站。', ...pass.exclusions]
+        : isWestQr ? [...pass.surchargeNotes, ...pass.exclusions] : [
         id === 'jrw-kansai-wide' || id === 'jrw-kansai-hiroshima'
           ? '可直乘山阳新干线最快的 Nozomi / Mizuho（新大阪↔冈山/广岛），但注意京都↔新大阪段东海道新干线不可乘（请搭 JR 新快速 29 分钟）。'
           : '京都↔新大阪段新干线属 JR 东海运营，不在 JR 西日本通票内，跨城请改搭 JR 在来线新快速或特急雷鸟/HARUKA。',
