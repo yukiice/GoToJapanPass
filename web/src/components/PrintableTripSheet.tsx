@@ -57,7 +57,7 @@ export function PrintableTripSheet({
               GOTOJAPANPASS · 2026 日本交通省钱攻略单
             </div>
             <h1 className="mt-1 text-xl font-extrabold text-[#1C1917]">
-              {tripDays} 日自由行交通明细与通票启用指南（{travelersLabel(evaluation.travelers)}）
+              {evaluation.startDate && evaluation.startDate + ' 出发 · '}{tripDays} 日自由行交通明细与通票启用指南（{travelersLabel(evaluation.travelers)}）
             </h1>
             {evaluation.legs.some(l => !l.routeSteps.length) && <p className="mt-1 text-[10px]">自理路段不计入车程和通票覆盖，未补价的费用不计入合计。</p>}
             {evaluation.travelers.children > 0 && <p className="mt-1 text-[10px]">缺少儿童价或手动改价时，儿童票按成人半价估算。</p>}
@@ -193,7 +193,7 @@ export function PrintableTripSheet({
                 return (
                   <tr key={leg.id}>
                     <td className="px-2 py-1.5 font-mono font-bold">
-                      D{leg.day}
+                      D{leg.day} {leg.time}
                     </td>
                     <td className="px-2 py-1.5 font-semibold">
                       {leg.fromName} → {leg.toName}

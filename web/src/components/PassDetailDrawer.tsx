@@ -1,3 +1,4 @@
+import { FavoriteButton } from './Favorites';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -194,6 +195,7 @@ export function PassDetailDrawer({
                     {CATEGORY_LABELS[pass.category]} ·{' '}
                     {EXPRESS_POLICY_LABELS[pass.expressPolicy]}
                   </span>
+                  <FavoriteButton item={'pass:' + pass.id} />
                   {pass.updateTag && (
                     <span className="rounded-full bg-[#C9402C]/10 px-2 py-0.5 text-[11px] font-semibold text-[#C9402C]">
                       {pass.updateTag}

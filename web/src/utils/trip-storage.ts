@@ -1,3 +1,4 @@
+import { readDate, readTime } from '../data/trip-calendar';
 import { readTravelers, type Travelers } from '../data/travelers';
 import { ALL_PASSES } from '../data';
 import { STATION_BY_ID } from '../data/map-topology';
@@ -11,6 +12,7 @@ const VALID_PASS_IDS = new Set(ALL_PASSES.map((p) => p.id));
 export interface SavedTripDraft {
   id: string;
   name: string;
+  startDate?: string;
   stops: TripStop[];
   tripDays: number;
   fareOverrides: Record<string, number>;
@@ -19,6 +21,7 @@ export interface SavedTripDraft {
 }
 
 export interface PersistedTripState {
+  startDate?: string;
   stops: TripStop[];
   tripDays: number;
   fareOverrides?: Record<string, number>;
@@ -28,6 +31,7 @@ export interface PersistedTripState {
 }
 
 export interface DecodedShareState {
+  startDate?: string;
   stops: TripStop[];
   tripDays: number;
   travelers: Travelers;
@@ -37,6 +41,7 @@ export interface DecodedShareState {
 
 /** Encode stops like "1:nrt,1:tokyo,3:kawaguchiko" into a compact shareable URL */
 export function buildShareTripUrl(params: {
+  startDate?: string;
   stops: TripStop[];
   tripDays: number;
   travelers?: Travelers;
@@ -51,6 +56,10 @@ export function buildShareTripUrl(params: {
       params.stops.map((s) => `${s.day}:${s.stationId}`).join(',')
     );
   }
+  if (readDate(params.startDate)) url.searchParams.set('start', params.startDate!);
+  const rides = params.stops.flatMap((s, i) =>
+    i && (s.time || s.local) ? [i + '~' + (s.time ?? '') + '~' + (s.local ? 'l' : '')] : []);
+  if (rides.length) url.searchParams.set('rides', rides.join(','));
   url.searchParams.set('days', String(params.tripDays));
   const { adults, children } = readTravelers(params.travelers);
   if (adults !== 1) url.searchParams.set('adults', String(adults));
@@ -74,9 +83,11 @@ export function buildShareTripUrl(params: {
 
 function normalizeDates(stops: TripStop[], days: number) {
   let last = 1;
-  const ordered = stops.map(stop => {
+  const ordered = stops.map((stop, i) => {
     last = Math.min(21, Math.max(last, Math.round(stop.day) || 1));
-    return { ...stop, day: last };
+    const time = i ? readTime(stop.time) : undefined;
+    return { stationId: stop.stationId, day: last, ...(time ? { time } : {}),
+      ...(i && stop.local === true ? { local: true } : {}) };
   });
   return { stops: ordered, tripDays: Math.max(last, Math.min(21, Number.isFinite(days) ? Math.round(days) : 5)) };
 }
@@ -97,7 +108,7 @@ function validFares(raw: unknown): Record<string, number> {
 // unrelated parameters, the deployment subpath, history state and fragment.
 export function consumeShareParams() {
   const url = new URL(window.location.href);
-  for (const key of ['trip', 'days', 'passes', 'ov', 'adults', 'children']) url.searchParams.delete(key);
+  for (const key of ['trip', 'start', 'rides', 'days', 'passes', 'ov', 'adults', 'children']) url.searchParams.delete(key);
   if (url.href !== window.location.href) {
     try { window.history.replaceState(window.history.state, '', url); } catch { /* restricted embedded browser */ }
   }
@@ -132,6 +143,14 @@ export function parseShareStateFromUrl(): DecodedShareState | null {
       }
     }
 
+    for (const entry of (params.get('rides') ?? '').split(',')) {
+      const [pos, time, kind] = entry.split('~');
+      const index = Number(pos);
+      if (!Number.isInteger(index) || index < 1 || !stops[index]) continue;
+      stops[index].time = readTime(time);
+      if (kind === 'l') stops[index].local = true;
+    }
+
     const passIds: string[] = [];
     if (rawPasses) {
       for (const pid of rawPasses.split(',')) {
@@ -153,7 +172,7 @@ export function parseShareStateFromUrl(): DecodedShareState | null {
     }
 
     if (stops.length === 0 && passIds.length === 0) return null;
-    return { ...normalizeDates(stops, rawDays), travelers, passIds: passIds.slice(0, 4), fareOverrides: validFares(fareOverrides) };
+    return { startDate: readDate(params.get('start')), ...normalizeDates(stops, rawDays), travelers, passIds: passIds.slice(0, 4), fareOverrides: validFares(fareOverrides) };
   } catch {
     return null;
   }
@@ -166,6 +185,7 @@ export function loadPersistedTripState(): PersistedTripState | null {
     const parsed = JSON.parse(raw) as Partial<PersistedTripState>;
     const stops = Array.isArray(parsed.stops) ? parsed.stops.filter(validStop) : [];
     return {
+      startDate: readDate(parsed.startDate),
       ...normalizeDates(stops, parsed.tripDays ?? 5),
       travelers: readTravelers(parsed.travelers),
       fareOverrides: validFares(parsed.fareOverrides),
@@ -209,6 +229,7 @@ export function loadSavedDrafts(): SavedTripDraft[] {
       )
       .map((d) => ({
         ...d,
+        startDate: readDate(d.startDate),
         ...normalizeDates(d.stops.filter(validStop), d.tripDays),
         travelers: readTravelers(d.travelers),
         fareOverrides: validFares(d.fareOverrides),

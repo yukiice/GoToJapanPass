@@ -46,6 +46,14 @@ jobs:
           VITE_BASE_PATH: /GoToJapanPass/
         run: pnpm build
 
+      - name: Install Chromium for browser tests
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Check mobile, desktop and offline flows
+        env:
+          VITE_BASE_PATH: /GoToJapanPass/
+        run: pnpm run verify:browser
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 

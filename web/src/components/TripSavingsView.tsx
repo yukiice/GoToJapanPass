@@ -1,3 +1,4 @@
+import { dayInfo, readDate, readTime, travelDate } from '../data/trip-calendar';
 import { TripDrafts } from './TripDrafts';
 import { SOLO, partyFare, travelersLabel, type Travelers } from '../data/travelers';
 import { looksLikeItinerary, preserveTripRows } from '../utils/itinerary-input';
@@ -89,6 +90,8 @@ interface TripSavingsViewProps {
   tripStops: TripStop[];
   tripDays: number;
   evaluation: CustomTripEvaluation;
+  onStartDate: (date?: string) => void;
+  onRideTime: (index: number, time?: string) => void;
   onTravelersChange: (next: Travelers) => void;
   savedDrafts: SavedTripDraft[];
   onSaveDraft: (customName?: string) => boolean;
@@ -134,6 +137,7 @@ export function TripSavingsView({
   tripStops,
   tripDays,
   evaluation: stationEval,
+  onStartDate, onRideTime,
   onTravelersChange,
   savedDrafts,
   onSaveDraft,
@@ -220,6 +224,9 @@ export function TripSavingsView({
     setStopQuery('');
   };
   const firstStop = tripStops[0];
+  const date = stationEval.startDate;
+  const timeConflict = stationLegs.some((leg, i) => leg.time && stationLegs.slice(0, i).some(prev =>
+    prev.day === leg.day && prev.time && prev.time > leg.time!));
   const estimatedLegCount = stationLegs.filter(l => !l.isCustomFare && l.fareSource === 'estimate').length;
   const referenceCount = stationLegs.filter(l => !l.isCustomFare && l.fareSource === 'reference').length;
   const customFareCount = useMemo(
@@ -777,6 +784,20 @@ export function TripSavingsView({
                     </select>
                   </div>
                 </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+                  <label htmlFor="start-date" className="font-semibold">出发日期（选填）</label>
+                  <div className="flex items-center gap-2">
+                    <input id="start-date" type="date" min="2000-01-01" max="2099-12-31"
+                      value={date ?? ''} onChange={event => onStartDate(readDate(event.target.value))}
+                      className="min-w-0 rounded-lg border border-stone-200 bg-[#FAF9F6] px-2 py-1.5 text-[#1B365D]" />
+                    {date && <button onClick={() => onStartDate()} className="text-xs hover:underline">清除日期</button>}
+                  </div>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-stone-500">
+                  {date ? dayInfo(date).label + ' 出发。' : '选日期后可匹配周末票和日本节假日票。'}已收录 2026、2027 年日本假日。
+                  填齐相关路段的出发时间后，小时券从首次进站起算。缺少时间时按天估算。
+                </p>
+                {timeConflict && <p role="alert" className="mt-1 text-xs text-amber-800">同一天的出发时间有倒序，小时券暂按天估算。</p>}
               </section>
 
               {/* Ordered Multi-Day Stops & Per-Leg Rail Fare Breakdown */}
@@ -1119,7 +1140,19 @@ export function TripSavingsView({
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="inline-flex flex-wrap items-center gap-1">
                                     <span className="font-mono text-[10px] font-bold text-[#78716C]">
-                                      D{leg.day}
+                                      D{leg.day} {date && dayInfo(travelDate(date, leg.day)!).label}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1">
+                                    <label className="inline-flex items-center gap-1">
+                                      出发
+                                      <input type="time" aria-label={`第 ${idx + 1} 段出发时间`}
+                                        className="w-24 min-w-0 rounded-md border border-stone-200 bg-white p-1 text-xs"
+                                        value={leg.time ?? ''} onChange={event => onRideTime(idx + 1, readTime(event.target.value))}/>
+                                    </label>
+                                    {leg.time && <button type="button" onClick={() => onRideTime(idx + 1, undefined)}
+                                      className="rounded-full p-1.5 hover:bg-stone-200" aria-label={`清除第 ${idx + 1} 段时间`}><X size={14} /></button>}
+                                    </span>
+                                    <span className="sr-only">线路
                                     </span>
                                     {leg.operators.map((op) => (
                                       <span
@@ -1613,7 +1646,7 @@ export function TripSavingsView({
                   {usesEstimatedFare && bestSavesMoney && bestPlan && (
                     <span className="block text-amber-200">若用券覆盖段的单买合计下调 {fmt(bestPlan.savingJpy)}，用券和单买就会持平。</span>
                   )}
-                  按出行日估算，小时券以首次启用时间为准。请核对席别和乘车资格。
+                  小时券按首次进站起算，时间不全时按天估算。请核对席别和乘车资格。
                 </p>
               )}
               {children > 0 && activeLegCount > 0 && (

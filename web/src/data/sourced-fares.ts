@@ -1,6 +1,7 @@
 // Per adult, one way. Keep the service, fare and source together so a new price
 // cannot accidentally be attached to a faster route on a different operator.
 interface FareDetails {
+  supplement?: number;
   childJpy?: number;
   minutes?: number;
   reverseMinutes?: number;
@@ -238,6 +239,67 @@ checked('https://jr-miyajimaferry.co.jp/fare/', 'ferry-miyajima', 'JR 西日本�
 
 // Suggested departures shown only after the destination search is confirmed.
 export const ACCESS_ORIGINS: Record<string, string[]> = {
+  'yunokawa-onsen': ['hakodate'],
+  'hakodate-bay': ['hakodate'],
+  'mt-hakodate': ['hakodate'],
+  'jozankei-onsen': ['sapporo'],
+  'lake-shikotsu': ['chitose'],
+  'shirogane-blue-pond': ['biei'],
+  'sounkyo-onsen': ['kamikawa'],
+  'lake-akan': ['kushiro'],
+  'tokachigawa-onsen': ['obihiro'],
+  'utoro-onsen': ['shiretoko-shari'],
+  'sendai-jo': ['sendai'],
+  'akiu-onsen': ['sendai'],
+  'zao-onsen': ['yamagata'],
+  'zao-fox-village': ['shiroishi-zao'],
+  'nyuto-onsen': ['tazawako'],
+  'oirase-keiryu': ['shin-aomori'],
+  'lake-towada': ['hachinohe'],
+  'hakkoda-ropeway': ['shin-aomori'],
+  'hirosaki-castle': ['hirosaki'],
+  'tazawa-lake-shore': ['tazawako'],
+  'ouchi-juku': ['aizu-wakamatsu'],
+  'matsushima-kaigan': ['sendai'],
+  'kakunodate-bukeyashiki': ['kakunodate'],
+  'osorezan': ['ominato'],
+  'kenrokuen': ['kanazawa'],
+  'higashi-chaya': ['kanazawa'],
+  'omicho-market': ['kanazawa'],
+  'eiheiji': ['fukui'],
+  'tojinbo': ['awara-onsen'],
+  'fukui-dinosaur': ['fukui'],
+  'himi': ['takaoka'],
+  'unazuki-onsen': ['kurobe-unazuki'],
+  'nozawa-onsen': ['iiyama'],
+  'shiga-kogen': ['nagano'],
+  'togakushi': ['nagano'],
+  'azumino': ['hotaka'],
+  'karuizawa-kyu': ['karuizawa'],
+  'hoshino-area': ['naka-karuizawa'],
+  'mt-omuro': ['izu-kogen'],
+  'shuzenji-onsen': ['shuzenji'],
+  'miho-no-matsubara': ['shimizu'],
+  'sumatakyo': ['kanaya'],
+  'ise-jingu-naiku': ['ise'],
+  'okage-yokocho': ['ise'],
+  'momochihama': ['tojinmachi'],
+  'futsukaichi-onsen': ['futsukaichi'],
+  'tottori-sakyu': ['tottori'],
+  'izumo-taisha-mae': ['izumo'],
+  'kurashiki-bikan': ['kurashiki'],
+  'tomonoura': ['fukuyama'],
+  'chichibugahama': ['takuma-chichibu'],
+  'marugame': ['takamatsu'],
+  'iya-vine-bridge': ['oboke'],
+  'hirome-market': ['kochi'],
+  'american-village': ['asahibashi'],
+  'manzamo': ['asahibashi'],
+  'senagajima': ['akamine'],
+  'naminoue-shrine': ['asahibashi'],
+  'lake-toya-onsen': ['toya'],
+  'kouri-island': ['churaumi-aquarium'],
+  'sakurajima': ['kagoshima'],
   'ginzan-onsen': ['tokyo', 'sendai', 'oishida'],
   'hiroshima-port': ['hiroshima', 'matsuyama-port'],
   'matsuyama-port': ['hiroshima-port'],
@@ -269,3 +331,15 @@ export const ACCESS_ORIGINS: Record<string, string[]> = {
   'maruyama-koen': ['sapporo'],
   'ohori-koen': ['hakata', 'fukuoka-airport'],
 };
+
+checked('https://www.odakyu.jp/romancecar/charges/', 'private-odakyu-odawara', '小田急浪漫特快',
+  { 'shinjuku|hakone-yumoto': 2470 }, { supplement: 1200, minutes: 85, note: '普通票 1,270 日元，另含纸质特急券 1,200 日元。网上无票特急券为 1,150 日元。' });
+checked('https://www.tobu.co.jp/railway/special_express/transit_fare/spacia/', 'private-tobu-nikko', '东武特急 Kegon',
+  { 'asakusa|nikko': 3050 }, { supplement: 1650, minutes: 110, note: '普通票 1,400 日元，按通常期特急费 1,650 日元计算。淡季 1,450，旺季 1,850。SPACIA X 另计。' });
+checked('https://www.alpen-route.com/access_new/fare/person/', 'ropeway-alpine', '立山黑部阿尔卑斯线',
+  { 'toyama|shinano-omachi': 14360 }, { childJpy: 7190, minutes: 360, note: '电铁富山至信浓大町，按 2026 年 4 月 15 日起运价。冬季封山，须先查开放日。' });
+checked('https://www.nankai.co.jp/traffic/express/rapit.html', 'private-nankai-airport', '南海 Rapi:t 特急',
+  { 'kix|namba': 1670 }, { minutes: 38, supplement: 700, note: '单买按普通票 970 日元加标准座 700 日元计算。车内购买另加收费用。' });
+
+checked('https://yanbaru-expressbus.com/santosen/', 'access-kouri-island', '山原急行机场线转三岛线',
+  { 'churaumi-aquarium|kouri-island': 850 }, { minutes: 60, reverseMinutes: 45, childJpy: 430, note: '纪念公园前乘机场线（450 日元），在今归仁村役场换三岛线至古宇利岛之站（400 日元）。去程示例 08:45–09:45，回程示例 14:30–15:15。请先查换乘时刻。' });

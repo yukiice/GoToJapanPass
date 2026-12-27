@@ -1,3 +1,5 @@
+import { LOCAL_SERVICES } from '../data/travel-options';
+import { ServiceChoices } from './ServiceChoices';
 import { travelersLabel } from '../data/travelers';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Clock, Pencil, Plus, Route, X } from 'lucide-react';
@@ -53,9 +55,15 @@ export function RoutePreview({ query, trip, currency, cnyRate, onAdd, onClose }:
       </button>
     );
   }
-  const { ids, quote: result, combined, next, connectionLegs } = useMemo(() =>
-    previewRouteChange(trip, from.id, to.id, append, departure, roundTrip ? returnDay : undefined, transferFare),
-    [trip, from, to, append, departure, roundTrip, returnDay, transferFare]);
+  const [localPair, setLocalPair] = useState('');
+  const pair = [from.id, to.id].sort().join('|');
+  const choicesByService = useMemo(() => {
+    const compare = (local: boolean) => previewRouteChange(trip, from.id, to.id, append,
+      departure, roundTrip ? returnDay : undefined, transferFare, local);
+    return LOCAL_SERVICES[pair] ? [compare(false), compare(true)] : [compare(false)];
+  }, [trip, from, to, pair, append, departure, roundTrip, returnDay, transferFare]);
+  const local = localPair === pair;
+  const { ids, quote: result, combined, next, connectionLegs } = choicesByService[local ? 1 : 0];
   const connectionFare = connectionLegs.reduce((sum, l) => sum + groupLegFare(l, travelers), 0);
   const connectionTime = connectionLegs.reduce((sum, l) => sum + l.durationMinutes, 0);
   const manualConnection = connectionLegs.some(l => !l.routeSteps.length);
@@ -131,6 +139,8 @@ export function RoutePreview({ query, trip, currency, cnyRate, onAdd, onClose }:
                 </select>
               </label>}
             </div>
+            {choicesByService.length > 1 && <ServiceChoices key={pair} options={choicesByService.map(c => c.quote)}
+              local={local} onChange={value => setLocalPair(value ? pair : '')} fmt={fmt} />}
             <div className="my-4 rounded-2xl border border-stone-200 bg-white p-4 text-sm">
               <div className="flex items-center justify-between gap-2 font-semibold">
                 <span>{outbound.length > 2 ? `分 ${outbound.length} 段乘车` : hasTransfer ? '在' + shortName(STATION_BY_ID[ids[1]]) + '换乘' : leg.modeLabel}</span>
@@ -156,7 +166,7 @@ export function RoutePreview({ query, trip, currency, cnyRate, onAdd, onClose }:
               </div>
               {best && <div className="mt-2 flex justify-between gap-2"><span>用券总计</span><b>{fmt(best.totalCostJpy)}</b></div>}
             </div>
-            <div className="text-lg font-bold">{best ? '预计节省 ' + fmt(best.savingJpy) : '建议单独购票'}</div>
+            <div className="text-lg font-bold">{choicesByService.length > 1 && '新购方案 · '}{best ? '预计节省 ' + fmt(best.savingJpy) : '建议单独购票'}</div>
             <p className="mt-1 text-sm leading-relaxed text-stone-600">{best ? best.variantLabels.join(' + ') : '当前路线没有找到更省的适用通票。'}</p>
             {crossDay && best && <p className="mt-1 text-xs text-stone-600">{best.activationWindows.map(w => w.label).join('，')}</p>}
             {travelers.children > 0 && <p className="mt-2 text-xs text-stone-600">缺少儿童价时按成人半价估算。</p>}

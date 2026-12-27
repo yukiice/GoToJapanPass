@@ -17,7 +17,7 @@ function DraftRow({ draft, fmt, onLoad, onDelete }: Pick<Props, 'fmt' | 'onLoad'
   const [confirm, setConfirm] = useState(false);
   const quote = useMemo(() => {
     const legs = buildLegsFromStopSequence(draft.stops, draft.fareOverrides);
-    return evaluateCustomStationTrip(legs, draft.tripDays, draft.travelers);
+    return evaluateCustomStationTrip(legs, draft.tripDays, draft.travelers, draft.startDate);
   }, [draft]);
   const saving = quote.bestPlan?.savingJpy ?? 0;
   return (
@@ -35,7 +35,7 @@ function DraftRow({ draft, fmt, onLoad, onDelete }: Pick<Props, 'fmt' | 'onLoad'
               : quote.legs.length ? fmt(quote.bestPlan?.totalCostJpy ?? quote.cashTotalJpy) : '仅起点'}</span>
           </span>
           <span className="mt-1 flex flex-wrap justify-between gap-1 text-stone-600">
-            <span>{draft.stops.length}站/{draft.tripDays}日 · {travelersLabel(draft.travelers)}</span>
+            <span>{draft.startDate && draft.startDate + ' · '}{draft.stops.length}站/{draft.tripDays}日 · {travelersLabel(draft.travelers)}</span>
             {saving > 0 && <span className="font-semibold text-emerald-700">用券省 {fmt(saving)}</span>}
           </span>
         </button>

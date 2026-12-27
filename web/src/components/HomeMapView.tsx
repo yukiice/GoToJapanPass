@@ -1,8 +1,9 @@
+import { FavoriteButton } from './Favorites';
 import { travelersLabel } from '../data/travelers';
 import { looksLikeItinerary, preserveTripRows } from '../utils/itinerary-input';
 import { AccessOptions } from './AccessOptions';
 import { exactPlace, findPlaces, matchesSearch, parseRoute, shortName, type RouteQuery } from '../data/place-search';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -67,11 +68,8 @@ import {
   type PassItem,
   type RegionId,
 } from '../types/pass';
-import {
-  JapanPassMap,
-  type MapOperatorFilter,
-  type MapSpotFilter,
-} from './JapanPassMap';
+import type { MapOperatorFilter, MapSpotFilter } from './JapanPassMap';
+const JapanPassMap = lazy(() => import('./JapanPassMap').then(m => ({ default: m.JapanPassMap })));
 import { HighlightText } from './HighlightText';
 
 export type MapPanelContext =
@@ -523,6 +521,7 @@ export function HomeMapView({
   return (
     <div className="relative min-h-[340px] w-full flex-1 overflow-hidden bg-[#EBF0F4]">
       {/* Full-Bleed Interactive Map */}
+      <Suspense fallback={<div className="grid h-full place-items-center text-sm text-stone-500">正在加载地图…</div>}>
       <JapanPassMap
         selectedPassIds={mapPassIds}
         activeRegion={activeRegion}
@@ -531,6 +530,7 @@ export function HomeMapView({
         selectedStationId={selectedStationId}
         focusStationId={selectedStationId}
         tripStopIds={tripStopIds}
+        tripLegs={tripEval.legs}
         tripCamera={isTripPanelOpen ? quickPinMode ? 'manual' : 'fit' : undefined}
         onStationSelect={handleSelectStation}
         hideBottomHint
@@ -538,6 +538,8 @@ export function HomeMapView({
         controlsShiftLeft={isPanelOpen}
         className="h-full w-full"
       />
+
+      </Suspense>
 
       {/* Floating Top-Left / Center Search Overlay */}
       <div
@@ -1436,6 +1438,7 @@ export function HomeMapView({
                   <h2 className="truncate text-[15px] font-extrabold text-[#1C1917]">
                     {panelData.title}
                   </h2>
+                  {selectedStationId && <FavoriteButton item={'station:' + selectedStationId} />}
                 </div>
                 <p className="mt-0.5 text-xs text-[#78716C]">
                   {panelData.subtitle}

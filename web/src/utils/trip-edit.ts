@@ -2,6 +2,7 @@ import type { Travelers } from '../data/travelers';
 import type { TripStop } from '../data/station-trip-engine';
 
 export interface TripState {
+  startDate?: string;
   travelers: Travelers;
   stops: TripStop[];
   tripDays: number;
@@ -23,13 +24,19 @@ export function editStopOrder(current: TripState, index: number, delta: -1 | 0 |
     const stop = current.stops[oldIndex];
     const last = stops.at(-1);
     if (last?.stationId === stop.stationId) continue;
-    if (last && order[position - 1] === oldIndex - 1) {
+    const sameRide = last && order[position - 1] === oldIndex - 1;
+    if (sameRide) {
       const suffix = '-' + last.stationId + '-' + stop.stationId;
       const fare = current.fareOverrides['seq-' + (oldIndex - 1) + suffix];
       if (fare !== undefined) fareOverrides['seq-' + (stops.length - 1) + suffix] = fare;
     }
     // Moving a station changes the destination for that time slot.
-    stops.push(delta === 0 ? stop : { ...stop, day: current.stops[position].day });
+    stops.push({
+      stationId: stop.stationId,
+      day: delta === 0 ? stop.day : current.stops[position].day,
+      ...(sameRide && stop.local ? { local: true } : {}),
+      ...(sameRide && stop.time ? { time: stop.time } : {}),
+    });
   }
   return { ...current, stops, fareOverrides };
 }

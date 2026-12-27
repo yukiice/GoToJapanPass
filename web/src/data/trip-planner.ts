@@ -94,7 +94,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'kanto',
     label: '东京 ↔ 轻井泽（北陆新干线）',
     modeLabel: '新干线',
-    oneWayJpy: 6020,
+    oneWayJpy: ROUTE_FARE_REFERENCES['karuizawa|tokyo'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -109,7 +109,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'kanto',
     label: '新宿 ↔ 河口湖 / 富士山（富士回游特急）',
     modeLabel: 'JR+富士急特急',
-    oneWayJpy: 4130,
+    oneWayJpy: ROUTE_FARE_REFERENCES['kawaguchiko|shinjuku'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-tokyo-wide-pass' },
@@ -120,7 +120,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'kanto',
     label: '东京 ↔ 越后汤泽 / GALA 汤泽（上越新干线）',
     modeLabel: '新干线',
-    oneWayJpy: 6990,
+    oneWayJpy: ROUTE_FARE_REFERENCES['echigo-yuzawa|tokyo'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -197,9 +197,9 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'tokyo-kyoto-shinkansen',
     region: 'nationwide',
-    label: '东京 ↔ 京都 / 新大阪（东海道新干线）',
+    label: '东京 ↔ 京都（东海道新干线，持全国券选光号）',
     modeLabel: '新干线',
-    oneWayJpy: 14720,
+    oneWayJpy: ROUTE_FARE_REFERENCES['kyoto|tokyo'].jpy,
     supportsRoundTrip: true,
     coveredBy: [{ passId: 'jr-pass-national' }],
   },
@@ -208,7 +208,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'chubu',
     label: '东京 ↔ 金泽（北陆新干线）',
     modeLabel: '新干线',
-    oneWayJpy: 14380,
+    oneWayJpy: ROUTE_FARE_REFERENCES['kanazawa|tokyo'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -218,9 +218,9 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'kanazawa-kyoto-osaka',
     region: 'chubu',
-    label: '金泽 ↔ 京都 / 大阪（北陆新干线 + 雷鸟特急）',
+    label: '金泽 ↔ 大阪（北陆新干线 + 雷鸟特急）',
     modeLabel: '新干线+特急',
-    oneWayJpy: 9410,
+    oneWayJpy: ROUTE_FARE_REFERENCES['kanazawa|osaka'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -277,12 +277,12 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'kansai',
     label: '关西机场 ↔ 大阪难波（南海 Rapi:t）',
     modeLabel: '机场特快',
-    oneWayJpy: 1450,
+    oneWayJpy: SOURCED_FARES['kix|namba'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'nankai-rapit-ticket' },
-      { passId: 'nankai-all-line-2day', surchargeJpy: 520 },
-      { passId: 'kansai-railway-pass-lite', surchargeJpy: 520 },
+      { passId: 'nankai-all-line-2day', surchargeJpy: SOURCED_FARES['kix|namba'].supplement },
+      { passId: 'kansai-railway-pass-lite', surchargeJpy: SOURCED_FARES['kix|namba'].supplement },
     ],
   },
   {
@@ -321,9 +321,9 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'osaka-kinosaki-amanohashidate',
     region: 'kansai',
-    label: '大阪 / 京都 ↔ 城崎温泉 / 天桥立（特急）',
+    label: '大阪 ↔ 城崎温泉（特急）',
     modeLabel: 'JR+丹后特急',
-    oneWayJpy: 5600,
+    oneWayJpy: ROUTE_FARE_REFERENCES['kinosaki|osaka'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -487,7 +487,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'kyushu',
     label: '博多 ↔ 鹿儿岛中央（九州新干线）',
     modeLabel: '新干线',
-    oneWayJpy: 10940,
+    oneWayJpy: ROUTE_FARE_REFERENCES['hakata|kagoshima'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -820,14 +820,14 @@ const CLASSIC_LEG_STOP_PAIRS: Record<string, string[]> = {
   'tokyo-kawagoe': ['ikebukuro', 'kawagoe'],
   'tokyo-kyoto-shinkansen': ['tokyo', 'kyoto'],
   'tokyo-kanazawa-shinkansen': ['tokyo', 'kanazawa'],
-  'kanazawa-kyoto-osaka': ['kanazawa', 'kyoto', 'osaka'],
+  'kanazawa-kyoto-osaka': ['kanazawa', 'osaka'],
   'nagoya-takayama-shirakawa-kanazawa': ['nagoya', 'takayama', 'shirakawago', 'kanazawa'],
   'tateyama-alpine-crossing': ['nagoya', 'toyama', 'murodo', 'matsumoto'],
   'kix-kyoto-haruka': ['kix', 'kyoto'],
   'kix-osaka-namba': ['kix', 'namba'],
   'osaka-kyoto-nara-day': ['osaka', 'kyoto', 'nara'],
   'osaka-metro-day': ['osaka', 'shinsaibashi', 'namba'],
-  'osaka-kinosaki-amanohashidate': ['osaka', 'kinosaki', 'amanohashidate'],
+  'osaka-kinosaki-amanohashidate': ['osaka', 'kinosaki'],
   'osaka-okayama-shinkansen': ['shin-osaka', 'okayama'],
   'osaka-hiroshima-miyajima': ['shin-osaka', 'hiroshima', 'miyajima'],
   'osaka-nagoya-kintetsu': ['namba', 'nagoya'],

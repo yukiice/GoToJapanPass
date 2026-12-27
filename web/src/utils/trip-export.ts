@@ -123,6 +123,7 @@ export function buildItineraryMarkdown({
 
   lines.push('');
   lines.push('## 二、按天行程交通明细');
+  if (evaluation.startDate) lines.push('出发日期 ' + evaluation.startDate + '（日本当地时间）', '');
   lines.push('');
 
   // Stops route chain
@@ -169,7 +170,7 @@ export function buildItineraryMarkdown({
         : '';
     const duration = leg.routeSteps.length ? `约 ${formatDurationZh(leg.durationMinutes)} / ${leg.distanceKm} km` : '—';
     lines.push(
-      `| 第 ${leg.day} 天 | ${leg.fromName} → ${leg.toName} | ${opText}${leg.modeLabel} | ${duration} | ${fareNote} | ${covText} |`
+      `| 第 ${leg.day} 天${leg.time ? ' ' + leg.time : ''} | ${leg.fromName} → ${leg.toName} | ${opText}${leg.modeLabel} | ${duration} | ${fareNote} | ${covText} |`
     );
   });
 

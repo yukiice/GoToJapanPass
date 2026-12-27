@@ -1,3 +1,4 @@
+import { FavoritesMenu, FavoritesProvider } from './components/Favorites';
 import { looksLikeItinerary, preserveTripRows } from './utils/itinerary-input';
 import { SOLO } from './data/travelers';
 import { editStopOrder, moveStopDay, type TripState } from './utils/trip-edit';
@@ -146,6 +147,7 @@ export default function App() {
     const fromUrl = parseShareStateFromUrl();
     const stored = loadPersistedTripState();
     const localTrip: TripState = {
+      startDate: stored?.startDate,
       stops: stored?.stops ?? [],
       tripDays: stored?.tripDays ?? 5,
       fareOverrides: stored?.fareOverrides ?? {},
@@ -181,11 +183,11 @@ export default function App() {
     if (!sharedTrip) return { current: localTrip, past: [] };
     const { stops, tripDays, fareOverrides, travelers } = sharedTrip;
     return {
-      current: { stops, tripDays, fareOverrides, travelers },
+      current: { startDate: sharedTrip.startDate, stops, tripDays, fareOverrides, travelers },
       past: localTrip.stops.length ? [localTrip] : [],
     };
   });
-  const { stops: tripStops, tripDays, fareOverrides, travelers } = current;
+  const { startDate, stops: tripStops, tripDays, fareOverrides, travelers } = current;
   const editTrip = useCallback((edit: (trip: TripState) => TripState) => {
     setEditor(state => {
       const next = edit(state.current);
@@ -450,6 +452,7 @@ export default function App() {
       const draft: SavedTripDraft = {
         id: `draft-${Date.now()}`,
         name: defaultName,
+        startDate,
         stops: tripStops.map((s) => ({ ...s })),
         tripDays,
         travelers,
@@ -465,12 +468,12 @@ export default function App() {
       pushToast(`已保存到草稿箱「${defaultName}」`, 'success');
       return true;
     },
-    [tripStops, tripDays, fareOverrides, travelers, savedDrafts, pushToast]
+    [startDate, tripStops, tripDays, fareOverrides, travelers, savedDrafts, pushToast]
   );
 
   const handleLoadTripDraft = useCallback(
     (draft: SavedTripDraft) => {
-      editTrip(() => ({ travelers: draft.travelers, stops: draft.stops, tripDays: draft.tripDays, fareOverrides: draft.fareOverrides }));
+      editTrip(() => ({ startDate: draft.startDate, travelers: draft.travelers, stops: draft.stops, tripDays: draft.tripDays, fareOverrides: draft.fareOverrides }));
       pushToast(`已切换至草稿方案：「${draft.name}」`, 'success');
     },
     [editTrip, pushToast]
@@ -493,6 +496,7 @@ export default function App() {
   const handleShareTrip = useCallback(
     async (explicitPassIds?: string[]) => {
       const url = buildShareTripUrl({
+        startDate,
         stops: tripStops,
         tripDays,
         passIds: explicitPassIds ?? mapPassIds,
@@ -506,14 +510,14 @@ export default function App() {
         window.prompt('请复制行程分享链接', url);
       }
     },
-    [tripStops, tripDays, mapPassIds, fareOverrides, travelers, pushToast]
+    [startDate, tripStops, tripDays, mapPassIds, fareOverrides, travelers, pushToast]
   );
 
   // Shared live evaluation for Markdown export & printable A4 sheet (from any tab)
   const sharedTripEval = useMemo(() => {
     const legs = buildLegsFromStopSequence(tripStops, fareOverrides);
-    return evaluateCustomStationTrip(legs, tripDays, travelers);
-  }, [tripStops, fareOverrides, tripDays, travelers]);
+    return evaluateCustomStationTrip(legs, tripDays, travelers, startDate);
+  }, [tripStops, fareOverrides, tripDays, travelers, startDate]);
 
   const handleExportMarkdown = useCallback(async () => {
     if (sharedTripEval.legs.length === 0) {
@@ -521,6 +525,7 @@ export default function App() {
       return;
     }
     const shareUrl = buildShareTripUrl({
+      startDate,
       stops: tripStops,
       tripDays,
       passIds:
@@ -554,6 +559,7 @@ export default function App() {
     }
   }, [
     sharedTripEval,
+    startDate,
     tripStops,
     tripDays,
     mapPassIds,
@@ -949,7 +955,7 @@ export default function App() {
   };
 
   return (
-    <>
+    <FavoritesProvider onError={() => pushToast('收藏未保存，请检查浏览器存储权限', 'info')}>
       <div
         className={`no-print bg-[#FAF9F6] text-[#1C1917] ${
           mainTab === 'map' ? 'flex h-dvh min-h-0 flex-col' : 'min-h-screen pb-28'
@@ -1020,7 +1026,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-1 px-2 sm:px-6">
           {/* Brand */}
           <button
             type="button"
@@ -1030,7 +1036,7 @@ export default function App() {
               setMapPanelContext({ kind: 'none' });
             }}
             title="回到地图找券主页"
-            className="group flex shrink-0 items-center gap-2 rounded-xl py-1 pr-1 text-left transition"
+            className="group hidden min-[380px]:flex shrink-0 items-center gap-2 rounded-xl py-1 text-left transition"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#C9402C] text-xs font-extrabold tracking-tight text-white shadow-xs transition-transform group-hover:scale-105">
               通
@@ -1069,7 +1075,7 @@ export default function App() {
                     setMainTab(tab.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className={`relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold transition-colors sm:px-4 ${
+                  className={`relative inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-bold transition-colors sm:px-4 ${
                     active
                       ? 'text-white'
                       : 'text-[#57534E] hover:bg-[#FAF9F6] hover:text-[#1C1917]'
@@ -1108,6 +1114,12 @@ export default function App() {
 
           {/* Right Currency Switcher */}
           <div className="flex shrink-0 items-center gap-1.5">
+            <FavoritesMenu onPass={setActivePass} onStation={stationId => {
+              setMainTab('map');
+              setMapPassIds([]);
+              setMapPanelContext({ kind: 'station', stationId });
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }} />
             {currency === 'CNY' && (
               <motion.div
                 initial={{ opacity: 0, x: 8 }}
@@ -1978,6 +1990,10 @@ export default function App() {
               tripStops={tripStops}
               tripDays={tripDays}
               evaluation={sharedTripEval}
+              onStartDate={date => editTrip(trip => ({ ...trip, startDate: date }))}
+              onRideTime={(index, time) => editTrip(trip => ({
+                ...trip, stops: trip.stops.map((stop, i) => i === index ? { ...stop, time } : stop),
+              }))}
               onTravelersChange={travelers => editTrip(trip => ({ ...trip, travelers }))}
               savedDrafts={savedDrafts}
               onSaveDraft={handleSaveTripDraft}
@@ -2190,6 +2206,6 @@ export default function App() {
         currency={currency}
         cnyRate={cnyRate}
       />
-    </>
+    </FavoritesProvider>
   );
 }

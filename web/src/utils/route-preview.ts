@@ -5,19 +5,20 @@ import type { TripState } from './trip-edit';
 // A transfer belongs to the journey's departure day, including at the start
 // of the return journey. The previous stop is already present on append.
 export function previewRouteChange(
-  trip: TripState, from: string, to: string, append: boolean, departure: number, returning?: number, transferFare?: number
+  trip: TripState, from: string, to: string, append: boolean, departure: number, returning?: number, transferFare?: number, local = false
 ) {
   const last = append ? trip.stops.at(-1) : undefined;
   const day = Math.min(21, Math.max(last?.day ?? 1, departure));
   const end = returning === undefined ? day : Math.min(21, Math.max(day, returning));
   const ids = routeStopIds(from, to, returning !== undefined);
   const turn = ids.indexOf(to);
-  const route = ids.map((stationId, i) => ({ stationId, day: i > turn ? end : day }));
+  const route = ids.map((stationId, i) => ({ stationId, day: i > turn ? end : day, ...(local && i ? { local: true } : {}) }));
   const routeLegs = buildLegsFromStopSequence(route);
-  const quote = evaluateCustomStationTrip(routeLegs, end, trip.travelers);
+  const quote = evaluateCustomStationTrip(routeLegs, end, trip.travelers, trip.startDate);
   const connection = last && last.stationId !== from ? routeStopIds(last.stationId, from) : [];
   const bridge = connection.slice(1, -1).map(stationId => ({ stationId, day }));
   const next: TripState = {
+    startDate: trip.startDate,
     travelers: trip.travelers,
     stops: last ? [...trip.stops, ...bridge, ...route.slice(last.stationId === from ? 1 : 0)] : route,
     tripDays: last ? Math.max(trip.tripDays, end) : end,
@@ -35,6 +36,6 @@ export function previewRouteChange(
     next.fareOverrides = { ...next.fareOverrides, [transfer.id]: transferFare };
     legs[start] = { ...transfer, isCustomFare: true, oneWayJpy: transferFare };
   }
-  const combined = evaluateCustomStationTrip(legs, next.tripDays, next.travelers);
+  const combined = evaluateCustomStationTrip(legs, next.tripDays, next.travelers, next.startDate);
   return { ids, quote, next, combined, connectionLegs: legs.slice(start, start + length) };
 }

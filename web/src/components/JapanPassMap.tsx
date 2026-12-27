@@ -36,7 +36,7 @@ import {
   getPassesBounds,
   getPassesCoveringStation,
 } from '../data/pass-map-coverage';
-import { buildLegsFromStopSequence } from '../data/station-trip-engine';
+import type { CustomStationLeg } from '../data/station-trip-engine';
 import {
   getPrimaryOperatorBadge,
   getStationOperators,
@@ -95,6 +95,7 @@ interface JapanPassMapProps {
   focusStationId?: string | null;
   /** 用户在地图上串联的本次行程停靠站点顺序（实时绘制轨迹线与序号圆标） */
   tripStopIds?: string[];
+  tripLegs?: CustomStationLeg[];
   tripCamera?: 'fit' | 'manual';
   /** 紧凑微缩模式（嵌入详情抽屉时开启，隐藏站点反查弹窗并精简控件） */
   compact?: boolean;
@@ -126,6 +127,7 @@ export function JapanPassMap({
   onStationSelect,
   focusStationId,
   tripStopIds = [],
+  tripLegs,
   tripCamera,
   compact = false,
   hideBottomHint = false,
@@ -354,7 +356,7 @@ export function JapanPassMap({
 
   // 3b. Build user's multi-stop itinerary trajectory & numbered pins GeoJSON
   const { tripRouteGeoJson, tripStopsGeoJson, tripBounds } = useMemo(() => {
-    const legs = buildLegsFromStopSequence(tripStopIds);
+    const legs = tripLegs ?? [];
     const bounds = new maplibregl.LngLatBounds();
     for (const leg of legs) for (const point of leg.pathCoords) bounds.extend(point);
     const routeFeatures: Feature[] = legs
@@ -407,7 +409,7 @@ export function JapanPassMap({
         features: stopFeatures,
       } as FeatureCollection,
     };
-  }, [tripStopIds]);
+  }, [tripStopIds, tripLegs]);
 
   // 4. Initialize MapLibre GL JS instance once
   useEffect(() => {

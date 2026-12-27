@@ -244,8 +244,8 @@ export const KANSAI_AND_OTHER_PASSES: PassItem[] = [
     ticketFormats: ['电子 QR（直扫进站）', '实体票'],
     expressPolicy: 'included',
     variants: [
-      { label: '标准座 Regular Seat（单程）', airportDestinations: ['namba'], adultJpy: 1410, days: 1, note: '线上/OTA 预购常享优惠价' },
-      { label: '商务座 Super Seat（单程）', airportDestinations: ['namba'], adultJpy: 1590, days: 1 },
+      { label: '标准座 Regular Seat（单程）', airportDestinations: ['namba'], adultJpy: 1410, childJpy: 710, days: 1, note: '线上/OTA 预购常享优惠价' },
+      { label: '商务座 Super Seat（单程）', airportDestinations: ['namba'], adultJpy: 1590, childJpy: 910, days: 1 },
     ],
     includedLines: ['南海机场线/本线特急 Rapi:t 全车指定席（关西机场 ↔ 临空城 ↔ 堺 ↔ 天下茶屋 ↔ 新今宫 ↔ 难波，约 34–40 分钟）'],
     keyDestinations: ['关西机场', '大阪难波', '心斋桥', '新今宫', '天下茶屋', '临空城'],

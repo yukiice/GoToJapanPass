@@ -23,8 +23,8 @@ try {
 
   // 1. Core counts
   assert(data.ALL_PASSES.length === 84, `Expected 84 passes, got ${data.ALL_PASSES.length}`);
-  assert(topo.MAP_STATIONS.length === 783, `Expected 783 stations, got ${topo.MAP_STATIONS.length}`);
-  assert(topo.MAP_CORRIDORS.length === 222, `Expected 222 corridors, got ${topo.MAP_CORRIDORS.length}`);
+  assert(topo.MAP_STATIONS.length === 784, `Expected 784 stations, got ${topo.MAP_STATIONS.length}`);
+  assert(topo.MAP_CORRIDORS.length === 264, `Expected 264 corridors, got ${topo.MAP_CORRIDORS.length}`);
 
   // 2. Duplicate station IDs, broken corridor refs, orphan stations
   const stationIds = new Set();
@@ -141,9 +141,9 @@ try {
       );
     }
     const tripChecks = {
-      'preset-tokyo-6d-combo': [36090, 18330], 'preset-kyushu-5d': [23440, 2140],
-      'preset-hokuriku-arch-7d': [39450, 4450], 'preset-setouchi-hiroshima-5d': [35230, 12030],
-      'preset-kansai-deep': [26220, 14220], 'preset-tohoku-snow-5d': [47840, 10840],
+      'preset-tokyo-6d-combo': [35660, 17900], 'preset-kyushu-5d': [23440, 2140],
+      'preset-hokuriku-arch-7d': [39300, 4300], 'preset-setouchi-hiroshima-5d': [35350, 12150],
+      'preset-kansai-deep': [26220, 14220], 'preset-tohoku-snow-5d': [48080, 11080],
       'nagoya-inuyama': [3220, 0], 'osaka-usj': [400, 0],
     }[preset.id];
     if (tripChecks) assert(ev.cashTotalJpy === tripChecks[0] && (ev.bestPlan?.savingJpy ?? 0) === tripChecks[1],
@@ -224,12 +224,17 @@ try {
       assert(access.length && access.every(l => l.routeSteps.length && l.fareSource !== 'estimate' && l.sourceUrl), 'Missing access fare ' + from + ' → ' + target);
     }
   }
+  for (const st of topo.MAP_STATIONS) {
+    assert(cov.getPassesCoveringStation(st.id).length || ACCESS_ORIGINS[st.id]?.length,
+      'No direct ticket or onward connection for ' + st.id);
+  }
   const pairs = Object.entries(engine.EXACT_FARE_ANCHORS);
   for (const [key, fare] of pairs) {
     const [a, b] = key.split('|');
     assert(a < b, 'Unsorted fare key ' + key);
     for (const [from, to] of [[a, b], [b, a]]) {
       const leg = engine.buildCustomStationLeg(from, to);
+      assert(leg?.sourceUrl && leg.fareCheckedAt, 'Unsourced fixed fare ' + key);
       if (ROUTE_FARE_REFERENCES[key]) {
         assert(!SOURCED_FARES[key] && leg?.fareSource === 'reference' && leg.sourceUrl === ROUTE_FARE_REFERENCES[key].url &&
           new URL(leg.sourceUrl).hostname === 'transit.yahoo.co.jp' && leg.fareCheckedAt, 'Invalid reference ' + key);
@@ -303,6 +308,52 @@ try {
     Math.max(1, ...days)
   );
   const planFor = (ev, pass) => ev.plans.find(p => p.id === pass);
+  const { LOCAL_SERVICES } = await server.ssrLoadModule('/src/data/travel-options.ts');
+  const calendar = await server.ssrLoadModule('/src/data/trip-calendar.ts');
+  assert(!calendar.readDate('2027-02-29') && !calendar.readDate('2026-13-01') &&
+    !calendar.readTime('24:00') && calendar.travelDate('2026-12-31', 2) === '2027-01-01' &&
+    calendar.discountDay('sapporo-subway-day', '2026-12-30') &&
+    calendar.dayInfo('2026-09-22').holiday, 'Invalid date or holiday handling');
+  assert(Object.keys(LOCAL_SERVICES).length >= 8, 'Missing service comparisons');
+  for (const [pair, local] of Object.entries(LOCAL_SERVICES)) {
+    const [a, b] = pair.split('|');
+    for (const [from, to] of [[a, b], [b, a]]) {
+      const ride = engine.buildCustomStationLeg(from, to, 1, 1, true);
+      assert(ride.local && ride.oneWayJpy === local.jpy && ride.sourceUrl === local.url &&
+        ride.routeSteps.length && ride.routeSteps.every(ids => ids.some(id => local.corridors.split(' ').includes(id))),
+        'Alternative fare or route mismatch ' + pair);
+      const supplement = {
+        'hakone-yumoto|shinjuku': ['odakyu-hakone-freepass', 1200],
+        'asakusa|nikko': ['tobu-nikko-world-heritage', 1650],
+        'kix|namba': ['nankai-all-line-2day', 700],
+      }[pair];
+      if (supplement) {
+        const [id, fee] = supplement;
+        const charge = leg => engine.evaluateCustomStationTrip([leg], 1).singlePlans.find(p => p.id === id)?.surchargeJpy;
+        assert(charge(ride) === 0 && charge(engine.buildCustomStationLeg(from, to)) === fee,
+          'Reserved seat supplement ' + pair);
+      }
+    }
+  }
+  const presetLegs = id => engine.buildLegsFromStopSequence(engine.MAP_STOP_PRESETS.find(p => p.id === id).stops);
+  const overnight = time => engine.evaluateCustomStationTrip(presetLegs('nagoya-subway').map((leg, i) =>
+    ({ ...leg, day: i < 2 ? 1 : 2, time: i < 2 ? '09:00' : time })), 2);
+  assert(overnight('08:59').bestPlan?.totalCostJpy === 760 && !overnight('09:00').bestPlan &&
+    !overnight(undefined).bestPlan, '24-hour pass expiry or missing times');
+  const sapporo = date => engine.evaluateCustomStationTrip(presetLegs('sapporo-subway'), 1, undefined, date);
+  assert(sapporo('2027-01-11').bestPlan?.totalCostJpy === 520 &&
+    sapporo('2027-01-12').bestPlan?.totalCostJpy === 830, 'Holiday price on an ineligible day');
+  // Both individual winners want day 7. Moving Tokyo Wide to day 1 wins overall.
+  const nikkoLeg = engine.buildCustomStationLeg('tokyo', 'nikko');
+  const overlap = engine.evaluateCustomStationTrip([20000, 28000, 24000].map((oneWayJpy, i) =>
+    ({ ...nikkoLeg, day: [1, 7, 11][i], oneWayJpy })), 11);
+  assert(overlap.bestPlan?.totalCostJpy === 51000 && overlap.bestPlan.savingJpy === 21000 &&
+    overlap.bestPlan.activationWindows.map(w => w.startDay).sort().join() === '1,7' &&
+    overlap.bestPlan.passes.length === 2, 'Overlapping passes must be optimized jointly');
+  const kouri = engine.buildCustomStationLeg('churaumi-aquarium', 'kouri-island');
+  assert(engine.groupLegFare(kouri, family) === 1280 && kouri.durationMinutes === 60 &&
+    engine.buildCustomStationLeg('kouri-island', 'churaumi-aquarium').durationMinutes === 45,
+    'Missing bus transfer or incorrect child rounding');
   const ghibli = engine.routeStopIds('nagoya', 'ghibli-park', true);
   assert(ghibli.join() === 'nagoya,fujigaoka,ghibli-park,fujigaoka,nagoya', 'Missing Fujigaoka transfer');
   const park = trip(ghibli);
@@ -492,6 +543,17 @@ try {
     const invalid = storage.parseShareStateFromUrl();
     assert(invalid.travelers.adults === 1 && !invalid.travelers.children && invalid.stops[1].day === 3 &&
       invalid.tripDays === 3, 'Invalid URL dates or headcount');
+    const dated = { ...edited, startDate: '2027-01-11', fareOverrides: {}, stops: [
+      { stationId: 'shinjuku', day: 1 }, { stationId: 'hakone-yumoto', day: 1, time: '08:30', local: true },
+    ] };
+    window.location = new URL(storage.buildShareTripUrl(dated));
+    assert(storage.saveSavedDrafts([{ ...dated, id: 'dated', name: '箱根', updatedAt: 1 }]) &&
+      storage.savePersistedTripState(dated), 'Storing trip with date failed');
+    for (const value of [storage.parseShareStateFromUrl(), storage.loadPersistedTripState(), storage.loadSavedDrafts()[0]]) {
+      const leg = engine.buildLegsFromStopSequence(value.stops)[0];
+      assert(value.startDate === dated.startDate && leg.time === '08:30' && leg.local && leg.oneWayJpy === 1270,
+        'Date, departure time or service lost during round trip');
+    }
     const drafts = Array.from({ length: storage.DRAFT_LIMIT }, (_, i) => ({ ...edited, name: '草稿' + i, id: 'd' + i, updatedAt: i }));
     assert(storage.saveSavedDrafts(drafts) && !storage.saveSavedDrafts([...drafts, drafts[0]]) &&
       storage.loadSavedDrafts().at(-1).id === drafts.at(-1).id, 'A full draft vault evicted an existing draft');

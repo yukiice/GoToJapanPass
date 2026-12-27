@@ -231,7 +231,7 @@ const GROUP_PRIORITY: Record<OperatorGroup, number> = {
 
 /** Parse an operator label (which may list 1 or more operators joined by '/') */
 export function parseOperatorBadges(rawOperator: string): OperatorBadge[] {
-  if (['四国汽船', '冲绳机场接驳巴士', '花笠巴士', '富山地方铁道巴士', '加越能巴士', '北陆铁道巴士'].includes(rawOperator)) {
+  if (['四国汽船', '步行'].includes(rawOperator) || (rawOperator.includes('巴士') && !/SUNQ|[/／]/.test(rawOperator))) {
     return [{ name: rawOperator, shortName: rawOperator, group: '观光交通', color: '#0E7490' }];
   }
   const found: OperatorBadge[] = [];

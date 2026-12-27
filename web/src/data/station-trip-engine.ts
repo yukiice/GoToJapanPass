@@ -1,3 +1,5 @@
+import { discountDay, travelDate, tripMinute } from './trip-calendar';
+import { LOCAL_SERVICES } from './travel-options';
 import { partyFare, SOLO, type Travelers } from './travelers';
 import { ROUTE_FARE_REFERENCES } from './route-fare-references';
 import { SOURCED_FARES } from './sourced-fares';
@@ -17,12 +19,19 @@ import {
 import { PASS_MAP_COVERAGE } from './pass-map-coverage';
 import type { PassItem } from '../types/pass';
 
-export interface TripStop {
+// Departure time and service belong to the ride arriving at this stop.
+export interface RideOptions {
+  time?: string;
+  local?: boolean;
+}
+
+export interface TripStop extends RideOptions {
   stationId: string;
   day: number; // 1-based trip day (Day 1, Day 2, ...)
 }
 
-export interface CustomStationLeg {
+export interface CustomStationLeg extends RideOptions {
+  supplement?: number;
   id: string;
   fromId: string;
   toId: string;
@@ -118,6 +127,7 @@ export interface CustomEvaluatedPlan {
 }
 
 export interface CustomTripEvaluation {
+  startDate?: string;
   travelers: Travelers;
   missingFares: number;
   singlePlans: CustomEvaluatedPlan[];
@@ -142,6 +152,7 @@ const MODE_LABELS: Record<CorridorMode, string> = {
   jr: 'JR 铁道',
   private: '私铁',
   subway: '城市地铁',
+  walk: '步行',
   bus: '观光/高速巴士',
   ferry: '渡轮',
   ropeway: '缆车/山地线',
@@ -161,59 +172,11 @@ function haversineKm(a: [number, number], b: [number, number]): number {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-// Keep N'EX fares as reference until the current operator table can be verified.
-const NEX_FARES: Record<string, number> = {
-  'nrt|tokyo': 3140, 'nrt|shinagawa': 3330, 'nrt|shibuya': 3330, 'nrt|shinjuku': 3330,
-  'nrt|yokohama': 4480, 'nrt|ofuna': 4810,
-};
+const isNex = (key: string) => ROUTE_FARE_REFERENCES[key]?.modeLabel.includes('N’EX');
 
-/** Reference fares, keyed by sorted station IDs. Only sourced fares are marked official. */
 export const EXACT_FARE_ANCHORS: Record<string, { jpy: number; modeLabel: string }> = {
-  // Preserve the combined fare on older shared trips that omit the ferry terminal.
-  'hiroshima|miyajima': {
-    jpy: ROUTE_FARE_REFERENCES['hiroshima|miyajimaguchi'].jpy + SOURCED_FARES['miyajima|miyajimaguchi'].jpy,
-    modeLabel: 'JR 山阳本线 + 宫岛渡轮',
-  },
   ...ROUTE_FARE_REFERENCES,
   ...SOURCED_FARES,
-  ...Object.fromEntries(Object.entries(NEX_FARES).map(([key, jpy]) =>
-    [key, { jpy, modeLabel: "JR 成田特快 N'EX" }])),
-  'nrt|ueno': { jpy: 2580, modeLabel: '京成 Skyliner' },
-  'nippori|nrt': { jpy: 2580, modeLabel: '京成 Skyliner' },
-  'hnd|shinagawa': { jpy: 330, modeLabel: '京急羽田线' },
-  'hamamatsucho|hnd': { jpy: 520, modeLabel: '东京单轨电车' },
-  'hnd|tokyo': { jpy: 680, modeLabel: '机场线+JR' },
-  'karuizawa|tokyo': { jpy: 6020, modeLabel: '北陆新干线' },
-  'echigo-yuzawa|tokyo': { jpy: 6990, modeLabel: '上越新干线' },
-  'kawaguchiko|shinjuku': { jpy: 4130, modeLabel: '富士回游特急' },
-  'kawaguchiko|tokyo': { jpy: 4130, modeLabel: 'JR+富士急特急' },
-  'hakone-yumoto|shinjuku': { jpy: 2470, modeLabel: '小田急浪漫特快' },
-  'kamakura|shinjuku': { jpy: 950, modeLabel: 'JR 湘南新宿线' },
-  'kamakura-kokomae|shinjuku': { jpy: 1050, modeLabel: '小田急+江之电' },
-  'asakusa|nikko': { jpy: 2900, modeLabel: '东武特急 SPACIA' },
-  'shimoda|tokyo': { jpy: 6500, modeLabel: '踊子号特急' },
-  'kyoto|tokyo': { jpy: 14170, modeLabel: '东海道新干线' },
-  'osaka|tokyo': { jpy: 14720, modeLabel: '东海道新干线' },
-  'shin-osaka|tokyo': { jpy: 14720, modeLabel: '东海道新干线' },
-  'nagoya|tokyo': { jpy: 11300, modeLabel: '东海道新干线' },
-  'shin-aomori|tokyo': { jpy: 17670, modeLabel: '东北新干线' },
-  'kanazawa|tokyo': { jpy: 14380, modeLabel: '北陆新干线' },
-  'kanazawa|karuizawa': { jpy: 11540, modeLabel: '北陆新干线' },
-  'kanazawa|kyoto': { jpy: 7600, modeLabel: '北陆新干线+雷鸟' },
-  'kanazawa|osaka': { jpy: 9410, modeLabel: '北陆新干线+雷鸟' },
-  'nagoya|takayama': { jpy: 6140, modeLabel: 'JR 特急飞驒' },
-  'shinano-omachi|toyama': { jpy: 10940, modeLabel: '立山黑部阿尔卑斯线' },
-  'kix|namba': { jpy: 1450, modeLabel: '南海 Rapi:t 特急' },
-  'kyoto|osaka': { jpy: 580, modeLabel: 'JR 新快速' },
-  'nara|osaka': { jpy: 820, modeLabel: 'JR 大和路线' },
-  'kobe|osaka': { jpy: 420, modeLabel: 'JR 神户线' },
-  'kinosaki|osaka': { jpy: 5600, modeLabel: 'JR 特急东方白鹳' },
-  'amanohashidate|kyoto': { jpy: 4590, modeLabel: 'JR+丹后特急' },
-  'okayama|shin-osaka': { jpy: 6230, modeLabel: '山阳新干线' },
-  'hiroshima|shin-osaka': { jpy: 10630, modeLabel: '山阳新干线' },
-  'hiroshima|osaka': { jpy: 10630, modeLabel: '山阳新干线' },
-  'nakafurano|sapporo': { jpy: 5800, modeLabel: 'JR 富良野特急' },
-  'hakata|kagoshima': { jpy: 10940, modeLabel: '九州新干线' },
 };
 
 /** Official realistic one-way duration anchors in minutes (undirected pairs) */
@@ -299,6 +262,8 @@ function estimateDurationMinutes(
       return Math.max(8, Math.round(7 + km / 0.92));
     case 'subway':
       return Math.max(7, Math.round(5 + km / 0.52));
+    case 'walk':
+      return Math.ceil(km * 15);
     case 'bus':
       return Math.max(12, Math.round(10 + km / 0.78));
     case 'ferry':
@@ -436,6 +401,8 @@ function findShortestRailPath(fromId: string, toId: string, allowed?: Set<string
         return 1.0;
       case 'subway':
         return 0.85;
+      case 'walk':
+        return 6;
       case 'bus':
         return 1.35;
       case 'ferry':
@@ -549,27 +516,7 @@ function findShortestRailPath(fromId: string, toId: string, allowed?: Set<string
 
 // Keep the fare, the line on the map and the usable ticket on the same service.
 const SERVICE_CORRIDORS: Record<string, string> = {
-  'kix|namba': 'private-nankai-airport',
   'kix|nara': 'jrw-haruka jrw-kansai-core', 'kix|kobe': 'jrw-haruka jrw-kobe-himeji',
-  'kyoto|osaka': 'jrw-kansai-core', 'nara|osaka': 'jrw-kansai-core',
-  'kyoto|nara': 'jrw-kansai-core', 'kobe|osaka': 'jrw-kobe-himeji jrw-kobe-mini',
-  'hiroshima|miyajima': 'jrw-sanyo-local ferry-miyajima',
-  'hiroshima|osaka': 'jrw-kansai-core shink-sanyo-east shink-sanyo-mid',
-  'osaka|tokyo': 'jrw-kansai-core shink-tokaido-kyoto-osaka shink-tokaido-chubu shink-tokaido-kanto',
-  'nippori|nrt': 'private-keisei-skyliner', 'nrt|ueno': 'private-keisei-skyliner',
-  'hamamatsucho|hnd': 'jr-tokyo-monorail', 'hnd|shinagawa': 'private-keikyu-haneda',
-  'hnd|tokyo': 'jr-tokyo-monorail jr-yamanote',
-  'hakone-yumoto|shinjuku': 'private-odakyu-odawara',
-  'kamakura-kokomae|shinjuku': 'private-odakyu-odawara private-odakyu-enoshima private-enoden',
-  'kawaguchiko|shinjuku': 'jr-chuo-kanto private-fujikyu',
-  'kawaguchiko|tokyo': 'jr-chuo-kanto private-fujikyu',
-  'asakusa|nikko': 'private-tobu-nikko',
-  'kamakura|shinjuku': 'jr-yamanote jr-tokaido-kanto jr-yokosuka-kamakura',
-  'shimoda|tokyo': 'jr-tokaido-kanto private-izukyu',
-  'kanazawa|osaka': 'shink-hokuriku-west shink-hokuriku-core jrw-thunderbird',
-  'kanazawa|kyoto': 'shink-hokuriku-west shink-hokuriku-core jrw-thunderbird',
-  'kinosaki|osaka': 'jrw-kansai-core jrw-kinosaki-tango',
-  'nagoya|takayama': 'jrc-takayama',
   'shinjuku|tokyo': 'jr-chuo-kanto',
 };
 
@@ -578,22 +525,23 @@ export function buildCustomStationLeg(
   fromId: string,
   toId: string,
   count = 1,
-  day = 1
+  day = 1,
+  local = false
 ): CustomStationLeg | null {
   const stA = STATION_BY_ID[fromId];
   const stB = STATION_BY_ID[toId];
   if (!stA || !stB || fromId === toId) return null;
 
   const pair = anchorKey(fromId, toId);
-  const source = SOURCED_FARES[pair] ?? ROUTE_FARE_REFERENCES[pair];
-  const service = NEX_FARES[pair] ? 'jr-nex jr-nex-yokohama'
-    : source?.corridors ?? SERVICE_CORRIDORS[pair];
+  const alternative = local ? LOCAL_SERVICES[pair] : undefined;
+  const source = alternative ?? SOURCED_FARES[pair] ?? ROUTE_FARE_REFERENCES[pair];
+  const service = source?.corridors ?? SERVICE_CORRIDORS[pair];
   const route = findShortestRailPath(fromId, toId, service ? new Set(service.split(' ')) : undefined);
   const pathCoords: [number, number][] = route.stationPath
     .map((id) => STATION_BY_ID[id]?.coords)
     .filter((c): c is [number, number] => Boolean(c));
 
-  const exact = EXACT_FARE_ANCHORS[anchorKey(fromId, toId)];
+  const exact = source;
   let oneWayJpy: number;
   let modeLabel: string;
 
@@ -646,6 +594,8 @@ export function buildCustomStationLeg(
   );
 
   return {
+    local: !!alternative,
+    supplement: source?.supplement,
     id: `${fromId}->${toId}`,
     fromId,
     toId,
@@ -662,7 +612,7 @@ export function buildCustomStationLeg(
     count,
     pathCoords,
     routeSteps: route.routeSteps,
-    fareSource: !route.routeSteps.length ? 'missing' : !exact ? 'estimate' : SOURCED_FARES[pair] ? 'official' : 'reference',
+    fareSource: !route.routeSteps.length ? 'missing' : !exact ? 'estimate' : !alternative && SOURCED_FARES[pair] ? 'official' : 'reference',
     sourceUrl: source?.url,
     fareCheckedAt: source?.checkedAt,
     fareNote: source?.note ?? (pair === 'hiroshima|miyajima' ? SOURCED_FARES['miyajima|miyajimaguchi'].note : undefined),
@@ -677,8 +627,9 @@ function checkPassCoversLeg(pass: PassItem, leg: CustomStationLeg, travelers: Tr
   if (!routeSteps.length) return null;
   const sets = PASS_CORRIDOR_SETS[pass.id];
   const endpoints = [fromId, toId];
+  if (leg.local && (isSingleRide(pass) || pass.id === 'jr-nex-round-trip' || pass.id === 'keisei-skyliner-subway')) return null;
   if (isSingleRide(pass) && !singleRideVariant(pass, fromId, toId)) return null;
-  if (pass.id === 'jr-nex-round-trip' && !NEX_FARES[anchorKey(fromId, toId)]) return null;
+  if (pass.id === 'jr-nex-round-trip' && !isNex(anchorKey(fromId, toId))) return null;
   if (pass.id === 'jrw-haruka-one-way' && endpoints.some(id => id === 'nara' || id === 'kobe')) {
     const transfer = endpoints.includes('nara') ? 'jrw-kansai-core' : 'jrw-kobe-himeji';
     if (routeSteps.some(ids => ids.includes('jrw-haruka')) &&
@@ -702,8 +653,17 @@ function checkPassCoversLeg(pass: PassItem, leg: CustomStationLeg, travelers: Tr
     (pass.id === 'meitetsu-2day-free' && leg.modeLabel.startsWith('名铁') && leg.modeLabel.includes('普通车'))))) {
     return { status: 'included', surchargeJpy: 0 };
   }
-  const surchargeJpy = leg.distanceKm < 25 ? 0 :
-    Math.min(1800, Math.round((500 + leg.distanceKm * 10) / 100) * 100);
+  // A private-rail base fare covers an ordinary train. Distance is not
+  // evidence that a paid seat was selected. Unknown supplements and
+  // cross-company exceptions must not turn into free travel.
+  const surchargeJpy = leg.supplement;
+  if (!surchargeJpy) {
+    const ordinary = leg.local || leg.modeLabel === '私铁' || leg.modeLabel.includes('普通车') ||
+      leg.modeLabel.includes('小田急 + 江之电');
+    return ordinary && routeSteps.every(ids => ids.some(id =>
+      sets.included.has(id) || (id.startsWith('private-') && sets.surcharge.has(id))))
+      ? { status: 'included', surchargeJpy: 0 } : null;
+  }
   return partyFare(travelers, surchargeJpy) < partyFare(travelers, leg.oneWayJpy, childFare(leg))
     ? { status: 'surcharge', surchargeJpy } : null;
 }
@@ -720,31 +680,14 @@ interface ChosenPassWindow {
   hits: (LegHit | null)[];
 }
 
-// Weighted interval scheduling over travel days. Keep cash on low-use days
-// and never charge for two overlapping periods of the same ticket.
-function combineLocalTickets(options: { ticket: ChosenPassWindow; saving: number }[], days: number) {
-  type Choice = { saving: number; tickets: ChosenPassWindow[] };
-  const best: Choice[] = [{ saving: 0, tickets: [] }];
-  for (let day = 1; day <= days; day++) {
-    let winner = best[day - 1];
-    for (const { ticket, saving } of options) {
-      if (ticket.endDay !== day) continue;
-      const previous = best[ticket.startDay - 1];
-      const total = previous.saving + saving;
-      if (total > winner.saving || (total === winner.saving && previous.tickets.length + 1 < winner.tickets.length)) {
-        winner = { saving: total, tickets: [...previous.tickets, ticket] };
-      }
-    }
-    best.push(winner);
-  }
-  const { tickets } = best[days];
-  if (tickets.length < 2) return null;
+function mergePurchases(tickets: ChosenPassWindow[]): ChosenPassWindow {
+  if (tickets.length === 1) return tickets[0];
   const first = tickets[0];
   const hits = first.hits.map((_, i) => tickets.find(t => t.hits[i])?.hits[i] ?? null);
-  const counts = new Map<string, number[]>();
+  const counts = new Map<string, string[]>();
   for (const ticket of tickets) {
     const starts = counts.get(ticket.variantLabel) ?? [];
-    starts.push(ticket.startDay);
+    starts.push(ticket.purchaseLabel ?? String(ticket.startDay));
     counts.set(ticket.variantLabel, starts);
   }
   const purchases = [...counts];
@@ -754,7 +697,7 @@ function combineLocalTickets(options: { ticket: ChosenPassWindow; saving: number
     childJpy: tickets.reduce((sum, t) => sum + t.childJpy, 0),
     variantLabel: purchases.map(([name, starts]) => name + ' × ' + starts.length).join('、'),
     purchaseLabel: purchases.map(([name, starts]) =>
-      (purchases.length > 1 ? name + ' ' : '') + '第 ' + starts.join('、') + ' 天分别启用').join('，'),
+      (purchases.length > 1 ? name + ' ' : '') + (starts[0].includes(':') ? starts.join('、') : '第 ' + starts.join('、') + ' 天分别启用')).join('，'),
   };
 }
 
@@ -776,15 +719,81 @@ function formatActivationLabel(
   return { label: `建议第 ${startDay}–${endDay} 天启用`, isSubWindow: true };
 }
 
-/**
- * Sliding-window optimizer: for a single pass, find the (variant, [startDay..endDay])
- * that maximizes net savings over `legs` (optionally focusing only on `focusMask`).
- */
+
+// Keep all profitable windows for each product, including those that
+// are suboptimal alone. A second ticket may already cover its best days.
+interface WindowOption {
+  ticket: ChosenPassWindow;
+  saving: number;
+}
+
+// At each ride a product is unused, active in a specific window, or
+// exhausted. Histories with the same remaining coverage have identical
+// future choices, so retain only the best one. Repeatable city tickets
+// become available again after the last ride in the purchased window.
+function scheduleTickets(groups: WindowOption[][], legs: CustomStationLeg[], travelers: Travelers) {
+  const starts = groups.map(group => {
+    const index = new Map<number, number[]>();
+    group.forEach(({ ticket }, id) => {
+      const first = ticket.hits.findIndex(Boolean);
+      const values = index.get(first) ?? [];
+      values.push(id);
+      index.set(first, values);
+    });
+    return index;
+  });
+  const last = groups.map(group => group.map(({ ticket }) =>
+    ticket.hits.reduce((prev, hit, i) => hit ? i : prev, -1)));
+  const repeat = groups.map(group => REPEATABLE_LOCAL_PASSES.has(group[0].ticket.pass.id));
+  type State = { ids: number[]; saved: number; bought: ChosenPassWindow[][] };
+  let states: State[] = [{ ids: [-1, -1], saved: 0, bought: [[], []] }];
+  for (let i = 0; i < legs.length; i++) {
+    const next = new Map<string, State>();
+    for (const state of states) {
+      const choices = (k: number) => state.ids[k] === -1 ? [-1, ...(starts[k]?.get(i) ?? [])] : [state.ids[k]];
+      for (const a of choices(0)) for (const b of choices(1)) {
+        const ids = [a, b];
+        const bought = [...state.bought];
+        let saved = state.saved;
+        let adult = legs[i].oneWayJpy;
+        let child = childFare(legs[i]);
+        for (let k = 0; k < groups.length; k++) {
+          const id = ids[k];
+          if (id < 0) continue;
+          const ticket = groups[k][id].ticket;
+          if (state.ids[k] !== id) {
+            saved -= partyFare(travelers, ticket.adultJpy, ticket.childJpy);
+            bought[k] = [...bought[k], ticket];
+          }
+          const hit = ticket.hits[i];
+          if (hit) {
+            adult = Math.min(adult, hit.surchargeJpy);
+            if (!isAdultOnly(ticket.pass.id)) child = Math.min(child, Math.round(hit.surchargeJpy / 2));
+          }
+          if (last[k][id] === i) ids[k] = repeat[k] ? -1 : -2;
+        }
+        saved += groupLegFare(legs[i], travelers) - partyFare(travelers, adult, child) * legs[i].count;
+        const key = ids.join(',');
+        const previous = next.get(key);
+        if (!previous || saved > previous.saved || (saved === previous.saved &&
+          bought[0].length + bought[1].length < previous.bought[0].length + previous.bought[1].length)) {
+          next.set(key, { ids, saved, bought });
+        }
+      }
+    }
+    states = [...next.values()];
+  }
+  const winner = states.reduce((best, s) => s.saved > best.saved ? s : best);
+  return winner.bought.filter(list => list.length).map(mergePurchases);
+}
+
 function findBestWindowForPass(
   pass: PassItem,
   legs: CustomStationLeg[],
   effectiveTripDays: number,
   travelers: Travelers,
+  startDate?: string,
+  options: WindowOption[] = [],
   focusMask?: boolean[]
 ): ChosenPassWindow | null {
   const hits = legs.map((leg, i) =>
@@ -843,20 +852,28 @@ function findBestWindowForPass(
   }
 
   const canRepeat = REPEATABLE_LOCAL_PASSES.has(pass.id) && effectiveTripDays > 1;
-  const options: { ticket: ChosenPassWindow; saving: number }[] = [];
+  const times = legs.map(leg => tripMinute(leg.day, leg.time));
+  const timed = legs.every((leg, i) => !hits[i] || !!leg.time) &&
+    legs.every((leg, i) => !leg.time || !legs.slice(0, i).some((l, j) => l.time && times[j] > times[i]));
+  const seen = new Set<string>();
   const adultOnly = isAdultOnly(pass.id);
   let best: ChosenPassWindow | null = null;
   let bestSaving = -Infinity;
   for (const variant of pass.variants) {
     const days = variant.days ?? effectiveTripDays;
-    for (let startDay = 1; startDay <= Math.max(1, effectiveTripDays - days + 1); startDay++) {
-      const endDay = Math.min(effectiveTripDays, startDay + days - 1);
-      const active = hits.map((hit, i) =>
-        legs[i].day >= startDay && legs[i].day <= endDay ? hit : null);
+    const hours = timed ? Number(variant.label.match(/(24|28|48|72)\s*小时/)?.[1]) : 0;
+    const starts = hours ? legs.flatMap((_, i) => hits[i] ? [times[i]] : []) :
+      Array.from({ length: effectiveTripDays }, (_, i) => i * 1440);
+    for (const start of starts) {
+      const startDay = Math.floor(start / 1440) + 1;
+      const expiry = start + (hours || days * 24) * 60;
+      const endDay = Math.min(effectiveTripDays, Math.ceil(expiry / 1440));
+      const active = hits.map((hit, i) => times[i] >= start && times[i] < expiry ? hit : null);
       const covered = legs.filter((_, i) => active[i]);
       if (!covered.length) continue;
       const stations = new Set(covered.flatMap(l => [l.fromId, l.toId]));
-      if (!eligibleVariant(pass, variant, stations)) continue;
+      if (!eligibleVariant(pass, variant, stations,
+        discountDay(pass.id, travelDate(startDate, startDay)))) continue;
       if (variant.origin && [...stations].some(id =>
         ['shinjuku', 'machida'].includes(id) && id !== variant.origin)) continue;
       if (pass.id === 'jr-nex-round-trip') {
@@ -891,15 +908,20 @@ function findBestWindowForPass(
           : partyFare(travelers, leg.oneWayJpy, childFare(leg)) - partyFare(travelers, hit.surchargeJpy);
         return sum + saved * leg.count;
       }, -partyFare(travelers, variant.adultJpy, childJpy));
+      const purchaseLabel = hours ? '第 ' + startDay + ' 天 ' + legs[active.findIndex(Boolean)].time +
+        ' 启用（' + hours + ' 小时）' : undefined;
       const ticket = { pass, variantLabel: variant.label, adultJpy: variant.adultJpy,
-        childJpy, startDay, endDay, isDated: true, hits: active };
-      if (canRepeat && saving > 0) options.push({ ticket, saving });
+        childJpy, startDay, endDay, isDated: true, hits: active, purchaseLabel };
+      const key = variant.label + ':' + active.map(h => h ? '1' : '0').join('');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (saving > 0) options.push({ ticket, saving });
       if (saving <= bestSaving) continue;
       bestSaving = saving;
       best = ticket;
     }
   }
-  return options.length > 1 ? combineLocalTickets(options, effectiveTripDays) ?? best : best;
+  return canRepeat && options.length > 1 ? scheduleTickets([options], legs, travelers)[0] ?? best : best;
 }
 
 function evaluateChosenWindows(
@@ -1081,7 +1103,8 @@ function computeDailyPace(legs: CustomStationLeg[], travelers: Travelers): {
 export function evaluateCustomStationTrip(
   legs: CustomStationLeg[],
   tripDays: number,
-  travelers: Travelers = SOLO
+  travelers: Travelers = SOLO,
+  startDate?: string
 ): CustomTripEvaluation {
   const { totalDurationMinutes, dailyPace } = computeDailyPace(legs, travelers);
   const cashTotalJpy = dailyPace.reduce((sum, day) => sum + day.totalCashJpy, 0);
@@ -1090,6 +1113,7 @@ export function evaluateCustomStationTrip(
     return {
       legs,
       travelers,
+      startDate,
       singlePlans: [],
       missingFares,
       cashTotalJpy,
@@ -1106,11 +1130,12 @@ export function evaluateCustomStationTrip(
 
   const singleWinners = new Map<
     string,
-    { plan: CustomEvaluatedPlan; chosen: ChosenPassWindow }
+    { plan: CustomEvaluatedPlan; chosen: ChosenPassWindow; options: WindowOption[] }
   >();
 
   for (const pass of ALL_PASSES) {
-    const bestWin = findBestWindowForPass(pass, legs, effectiveTripDays, travelers);
+    const options: WindowOption[] = [];
+    const bestWin = findBestWindowForPass(pass, legs, effectiveTripDays, travelers, startDate, options);
     if (!bestWin) continue;
     const plan = evaluateChosenWindows(
       [bestWin],
@@ -1120,7 +1145,8 @@ export function evaluateCustomStationTrip(
       travelers
     );
     if (plan) {
-      singleWinners.set(pass.id, { plan, chosen: bestWin });
+      if (!bestWin.isDated && plan.savingJpy > 0) options.push({ ticket: bestWin, saving: plan.savingJpy });
+      singleWinners.set(pass.id, { plan, chosen: bestWin, options });
     }
   }
 
@@ -1128,22 +1154,26 @@ export function evaluateCustomStationTrip(
   const singlePlans = singles.map(w => w.plan);
   const evaluated = [...singlePlans];
 
-  // Try independent windows and let either pass fill the other's uncovered days.
-  const masks = singles.map(({ plan }) => plan.legBreakdown.map(b => b.status === 'uncovered'));
-  for (let i = 0; i < singles.length; i++) {
-    for (let j = i + 1; j < singles.length; j++) {
-      const a = singles[i], b = singles[j];
-      const candidates = [[a.chosen, b.chosen]];
-      if (masks[i].some(Boolean)) {
-        const fill = findBestWindowForPass(b.chosen.pass, legs, effectiveTripDays, travelers, masks[i]);
-        if (fill) candidates.push([a.chosen, fill]);
-      }
-      if (masks[j].some(Boolean)) {
-        const fill = findBestWindowForPass(a.chosen.pass, legs, effectiveTripDays, travelers, masks[j]);
-        if (fill) candidates.push([fill, b.chosen]);
+  // A non-positive window can never improve a combination. For disjoint
+  // winners their independent optimum is already a tight upper bound.
+  const profitable = singles.filter(item => item.options.length);
+  for (let i = 0; i < profitable.length; i++) {
+    for (let j = i + 1; j < profitable.length; j++) {
+      const a = profitable[i], b = profitable[j];
+      const overlap = a.chosen.hits.some((hit, k) => hit && b.chosen.hits[k]);
+      const candidates = overlap ? [scheduleTickets([a.options, b.options], legs, travelers)]
+        : [[a.chosen, b.chosen]];
+      // An airport single or a two-ride shuttle ticket can also be bought
+      // only for the rides left uncovered by the other product.
+      for (const [base, extra] of [[a, b], [b, a]]) {
+        if (!overlap || extra.chosen.isDated) continue;
+        const fill = findBestWindowForPass(extra.chosen.pass, legs, effectiveTripDays, travelers, startDate, [],
+          base.chosen.hits.map(hit => !hit));
+        if (fill) candidates.push([base.chosen, fill]);
       }
       let best: CustomEvaluatedPlan | null = null;
       for (const pair of candidates) {
+        if (pair.length !== 2) continue;
         const plan = evaluateChosenWindows(pair, legs, effectiveTripDays, cashTotalJpy, travelers);
         if (plan && plan.savingJpy > a.plan.savingJpy && plan.savingJpy > b.plan.savingJpy &&
             (!best || plan.savingJpy > best.savingJpy)) best = plan;
@@ -1168,6 +1198,7 @@ export function evaluateCustomStationTrip(
   return {
     legs,
     travelers,
+    startDate,
     singlePlans,
     missingFares,
     cashTotalJpy,
@@ -1196,7 +1227,7 @@ export function buildLegsFromStopSequence(
       fromStop.stationId,
       toStop.stationId,
       1,
-      legDay
+      legDay, toStop.local
     );
     if (leg) {
       const legId = `seq-${i}-${leg.fromId}-${leg.toId}`;
@@ -1208,6 +1239,7 @@ export function buildLegsFromStopSequence(
       legs.push({
         ...leg,
         id: legId,
+        time: toStop.time,
         estimatedOneWayJpy: leg.oneWayJpy,
         oneWayJpy: hasOverride ? Math.round(overrideVal) : leg.oneWayJpy,
         isCustomFare: hasOverride,

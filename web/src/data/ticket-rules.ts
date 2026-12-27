@@ -9,9 +9,9 @@ export function isSingleRide(pass: PassItem) {
   return pass.variants.some(v => v.airportDestinations);
 }
 
-// A date-free itinerary cannot establish weekend or holiday eligibility.
-export function eligibleVariant(pass: PassItem, variant: PriceVariant, stops: Set<string>) {
-  if (variant.weekendOnly) return false;
+// Only offer a restricted fare for a confirmed eligible date.
+export function eligibleVariant(pass: PassItem, variant: PriceVariant, stops: Set<string>, discount = false) {
+  if (variant.weekendOnly && !discount) return false;
   if (variant.origin && !stops.has(variant.origin)) return false;
   if (pass.id === 'kintetsu-rail-pass' && (variant.days ?? 0) < 5) {
     return !['nagoya', 'ise', 'toba', 'kashikojima', 'kuwana', 'yoshino'].some(id => stops.has(id));
