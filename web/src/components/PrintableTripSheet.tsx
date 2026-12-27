@@ -1,9 +1,12 @@
+import { travelersLabel } from '../data/travelers';
 import { formatCny, formatJpy } from '../data';
 import { getPassBookingGuide } from '../data/booking-channels';
 import { getCombinedPlanPerks } from '../data/pass-perks';
 import { STATION_BY_ID } from '../data/map-topology';
 import {
   formatDurationZh,
+  groupLegFare,
+  needsFare,
   type CustomTripEvaluation,
   type TripStop,
 } from '../data/station-trip-engine';
@@ -36,6 +39,7 @@ export function PrintableTripSheet({
       ? `约 ${formatCny(jpy, cnyRate)}`
       : formatJpy(jpy);
 
+  const { missingFares } = evaluation;
   const best = evaluation.bestPlan;
   const savesMoney = Boolean(best && best.savingJpy > 0);
   const savePct =
@@ -53,8 +57,10 @@ export function PrintableTripSheet({
               GOTOJAPANPASS · 2026 日本交通省钱攻略单
             </div>
             <h1 className="mt-1 text-xl font-extrabold text-[#1C1917]">
-              {tripDays} 日自由行交通明细与通票启用指南（1 位成人）
+              {tripDays} 日自由行交通明细与通票启用指南（{travelersLabel(evaluation.travelers)}）
             </h1>
+            {evaluation.legs.some(l => !l.routeSteps.length) && <p className="mt-1 text-[10px]">自理路段不计入车程和通票覆盖，未补价的费用不计入合计。</p>}
+            {evaluation.travelers.children > 0 && <p className="mt-1 text-[10px]">缺少儿童价或手动改价时，儿童票按成人半价估算。</p>}
           </div>
           <div className="text-right text-xs text-[#57534E]">
             <div>
@@ -71,7 +77,7 @@ export function PrintableTripSheet({
         <div className="mt-4 grid grid-cols-3 gap-3">
           <div className="rounded-lg border border-[#D6D3CD] p-3">
             <div className="text-[10px] font-semibold text-[#78716C]">
-              全程单买 / IC 卡参考总价
+              {missingFares ? '已知交通费用小计' : '全程单买 / IC 卡参考总价'}
             </div>
             <div className="mt-1 text-lg font-extrabold">
               {fmt(evaluation.cashTotalJpy)}
@@ -82,26 +88,26 @@ export function PrintableTripSheet({
           </div>
           <div className="rounded-lg border border-[#1B365D] bg-[#FAF9F6] p-3">
             <div className="text-[10px] font-semibold text-[#1B365D]">
-              {savesMoney ? '最优通票方案总支出' : '最优建议'}
+              {missingFares ? '待确认' : savesMoney ? '推荐通票方案总支出' : '购票建议'}
             </div>
             <div className="mt-1 text-lg font-extrabold text-[#1B365D]">
-              {savesMoney && best ? fmt(best.totalCostJpy) : '直接刷 IC 卡 / 单买'}
+              {missingFares ? missingFares + ' 段待补价' : savesMoney && best ? fmt(best.totalCostJpy) : '直接刷 IC 卡 / 单买'}
             </div>
             <div className="text-[10px] text-[#57534E]">
               {savesMoney && best
                 ? `通票 ${fmt(best.passCostJpy)}${best.surchargeJpy > 0 ? ` + 补票 ${fmt(best.surchargeJpy)}` : ''}${best.uncoveredCashJpy > 0 ? ` + 未覆盖 ${fmt(best.uncoveredCashJpy)}` : ''}`
-                : '无需购买大额周游券'}
+                : missingFares ? '补齐后可比较全程费用' : '无需购买大额周游券'}
             </div>
           </div>
           <div className="rounded-lg border border-emerald-600/40 bg-emerald-50/40 p-3">
             <div className="text-[10px] font-semibold text-emerald-800">
-              单人预计节省
+              预计节省
             </div>
             <div className="mt-1 text-lg font-extrabold text-emerald-800">
-              {savesMoney && best ? `省 ${fmt(best.savingJpy)}` : '¥0（已最优）'}
+              {savesMoney && best ? `省 ${fmt(best.savingJpy)}` : missingFares ? '—' : '¥0'}
             </div>
             <div className="text-[10px] text-emerald-700">
-              {savesMoney ? `相比单买直降 ${savePct}%` : '避免盲买通票倒亏'}
+              {savesMoney ? `相比单买直降 ${savePct}%` : missingFares ? '暂缓比价' : '避免盲买通票倒亏'}
             </div>
           </div>
         </div>
@@ -110,7 +116,7 @@ export function PrintableTripSheet({
         {savesMoney && best && (
           <div className="mt-4 rounded-lg border border-[#D6D3CD] p-3.5">
             <div className="text-xs font-extrabold text-[#1B365D]">
-              一、推荐购票清单与最佳启用日期
+              一、推荐购票清单与建议启用日期
             </div>
             <div className="mt-2 space-y-2">
               {best.activationWindows.map((win, i) => {
@@ -174,10 +180,10 @@ export function PrintableTripSheet({
           <table className="mt-2 w-full border-collapse text-left text-[11px]">
             <thead>
               <tr className="border-y border-[#1C1917] bg-[#FAF9F6]">
-                <th className="px-2 py-1.5 font-bold">天数</th>
+                <th className="whitespace-nowrap px-2 py-1.5 font-bold">天数</th>
                 <th className="px-2 py-1.5 font-bold">行程区间</th>
                 <th className="px-2 py-1.5 font-bold">交通方式</th>
-                <th className="px-2 py-1.5 text-right font-bold">单买参考</th>
+                <th className="whitespace-nowrap px-2 py-1.5 text-right font-bold">单买参考</th>
                 <th className="px-2 py-1.5 font-bold">通票覆盖 / 补票</th>
               </tr>
             </thead>
@@ -198,12 +204,12 @@ export function PrintableTripSheet({
                           [{leg.operators.map((o) => o.shortName).join('·')}]
                         </strong>
                       )}
-                      {leg.modeLabel}（约 {formatDurationZh(leg.durationMinutes)} /{' '}
-                      {leg.distanceKm}km）
+                      {leg.modeLabel}{!!leg.routeSteps.length && <>（约 {formatDurationZh(leg.durationMinutes)} / {leg.distanceKm}km）</>}
                     </td>
                     <td className="px-2 py-1.5 text-right font-mono font-bold">
-                      {fmt(leg.oneWayJpy)}
+                      {needsFare(leg) ? '待补价' : fmt(groupLegFare(leg, evaluation.travelers))}
                       {!leg.isCustomFare && leg.fareSource === 'estimate' && '（里程估价）'}
+                      {!leg.isCustomFare && leg.fareSource === 'reference' && '（参考价）'}
                       {leg.isCustomFare && (
                         <span className="ml-1 text-[9px] font-normal text-amber-700">
                           (已微调)
@@ -211,10 +217,10 @@ export function PrintableTripSheet({
                       )}
                     </td>
                     <td className="px-2 py-1.5">
-                      {!bd
+                      {!leg.routeSteps.length ? '交通自理' : !bd
                         ? '刷 IC 卡 / 单买'
                         : bd.status === 'included'
-                          ? `✓ 全包（${bd.coveredByPassName}）`
+                          ? bd.cashJpy > 0 ? `成人已覆盖，儿童另购 ${fmt(bd.cashJpy)}` : `✓ 全包（${bd.coveredByPassName}）`
                           : bd.status === 'surcharge'
                             ? `⚠ 补特急券 ${fmt(bd.surchargeJpy)}`
                             : '需另行单买'}
@@ -237,7 +243,7 @@ export function PrintableTripSheet({
                 <tr className="border-y border-[#A8A29E] bg-[#FAF9F6]">
                   <th className="px-2 py-1 font-bold">方案</th>
                   <th className="px-2 py-1 font-bold">建议启用窗口</th>
-                  <th className="px-2 py-1 text-right font-bold">1人总支出</th>
+                  <th className="px-2 py-1 text-right font-bold">总支出</th>
                   <th className="px-2 py-1 text-right font-bold">对比单买</th>
                   <th className="px-2 py-1 text-center font-bold">覆盖段数</th>
                 </tr>

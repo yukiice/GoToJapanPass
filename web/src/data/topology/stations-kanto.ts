@@ -4,6 +4,7 @@ import type { MapStation } from '../map-topology';
  * 关东 & 首都圈 + 箱根/富士/伊豆/日光/房总精细车站与景区重点站库（170 站）
  */
 export const STATIONS_KANTO: MapStation[] = [
+  { id: 'kasumigaseki', name: '霞关（日比谷线 / 丸之内线换乘）', jaName: '霞ヶ関', region: 'kanto', coords: [139.75187, 35.67405], tier: 3, aliases: ['霞ケ関'] },
   // ==================== 栃木 / 茨城 / 群马 / 埼玉（34 站） ====================
   { id: 'kurihashi', name: '栗桥（JR 与东武接轨，直通特急不办理上下车）', jaName: '栗橋', region: 'kanto', coords: [139.694, 36.136], tier: 4 },
   { id: 'kuroiso', name: '黑矶', jaName: '黒磯', region: 'kanto', coords: [140.060, 36.970], tier: 3 },
@@ -48,7 +49,7 @@ export const STATIONS_KANTO: MapStation[] = [
   { id: 'nrt', name: '成田机场', jaName: '成田空港', region: 'kanto', coords: [140.386, 35.765], tier: 1, isAirport: true },
   { id: 'chiba', name: '千叶', jaName: '千葉', region: 'kanto', coords: [140.113, 35.613], tier: 2 },
   { id: 'kaihin-makuhari', name: '海滨幕张（幕张奥特莱斯）', jaName: '海浜幕張', region: 'kanto', coords: [140.042, 35.648], tier: 3, aliases: ['幕张展览馆', '三井奥特莱斯'] },
-  { id: 'maihama', name: '舞滨（东京迪士尼）', jaName: '舞浜・東京ディズニー', region: 'kanto', coords: [139.884, 35.636], tier: 2, spotType: 'theme_park', aliases: ['东京迪士尼', '迪士尼', '迪士尼海洋', 'disney'] },
+  { id: 'maihama', landmark: '东京迪士尼', name: '舞滨（东京迪士尼）', jaName: '舞浜・東京ディズニー', region: 'kanto', coords: [139.884, 35.636], tier: 2, spotType: 'theme_park', aliases: ['东京迪士尼', '迪士尼', '迪士尼海洋', 'disney'] },
   { id: 'kasai-rinkai', name: '葛西临海公园（摩天轮 / 水族园）', jaName: '葛西臨海公園', region: 'kanto', coords: [139.861, 35.644], tier: 3, spotType: 'scenic' },
   { id: 'kisarazu', name: '木更津（三井奥特莱斯口）', jaName: '木更津', region: 'kanto', coords: [139.926, 35.382], tier: 3, aliases: ['木更津奥特莱斯'] },
   { id: 'kimitsu', name: '君津（母亲牧场 / 浓沟瀑布口）', jaName: '君津・マザー牧場口', region: 'kanto', coords: [139.895, 35.334], tier: 4, spotType: 'scenic', aliases: ['母亲牧场', '锯山'] },

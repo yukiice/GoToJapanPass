@@ -28,6 +28,42 @@ export interface PassBookingGuide {
 export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
   const id = pass.id;
 
+  if (id === 'wakayama-kishigawa-day' || id === 'okinawa-shuttle-two') {
+    const bus = id === 'okinawa-shuttle-two';
+    return {
+      officialLinks: [{
+        label: pass.issuer + ' · 使用条件和购票地点',
+        url: bus ? 'https://www.okinawa-shuttle.co.jp/timetable/good-value/'
+          : 'https://wakayama-dentetsu.co.jp/fare/one-day-pass/',
+        note: pass.includedLines[0],
+      }],
+      seatPolicy: {
+        level: 'none', badge: bus ? '仅限有空位时乘车' : '普通列车无需预约',
+        advanceWindow: bus ? '乘车前购票' : '可提前购票',
+        detail: bus ? '两次券不可预约座位，出发前请确认票面有效期和返程班次。' : '在选定日期内可多次出站。',
+      },
+      pickupMethod: bus ? '那霸机场旅游咨询处或全家便利店 JTB 终端购买，选全区间两次券。'
+        : '和歌山站 9 号站台窗口、伊太祈曾站窗口或贵志站指定商店购买。',
+      actionTips: [...pass.surchargeNotes, ...pass.exclusions],
+    };
+  }
+
+  if (id === 'linimo-day' || id === 'nagoya-subway-24h') {
+    const linimo = id === 'linimo-day';
+    return {
+      officialLinks: [{
+        label: pass.issuer + ' · 车票价格与使用条件',
+        url: linimo ? 'https://www.linimo.jp/use/2018020914391287.html'
+          : 'https://www.kotsu.city.nagoya.jp/rp/ticket/TRP0000310.htm',
+        note: pass.includedLines[0],
+      }],
+      seatPolicy: { level: 'none', badge: '无需预约座位', advanceWindow: '乘车时购买', detail: pass.validitySummary },
+      pickupMethod: linimo ? '在 Linimo 各站售票机选择「おトクなきっぷ」，再选一日券。'
+        : '在名古屋市营地铁站售票机购买，首次进闸开始计时。',
+      actionTips: [...pass.surchargeNotes, ...pass.exclusions],
+    };
+  }
+
   if (id === 'sapporo-subway-day' || id === 'fukuoka-subway-day') {
     const sapporo = id === 'sapporo-subway-day';
     return {
@@ -229,14 +265,14 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       officialLinks: [
         {
           label: 'JR 东海官方游客通票指南（Tourist Pass）',
-          url: 'https://touristpass.jp/zh-cn/',
+          url: isTakayama ? 'https://touristpass.jp/en/takayama_hokuriku/' : 'https://touristpass.jp/zh-cn/',
           note: '查看 4 款 JR 东海周游券官方最新适用区间、兑换站与浓飞巴士预约规则',
         },
         ...(isTakayama
           ? [
               {
-                label: '浓飞巴士（高山↔白川乡↔金泽）座位预约',
-                url: 'https://www.nouhibus.co.jp/ch_k/',
+                label: '浓飞巴士（高山↔白川乡↔金泽）时刻与预约',
+                url: 'https://www.nouhibus.co.jp/route_bus/shirakawago/',
                 note: '白川乡热门班次为全车预约制，务必提前线上或窗口凭通票预约',
               },
             ]

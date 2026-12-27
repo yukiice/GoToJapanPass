@@ -3,6 +3,19 @@ import type { PassItem } from '../types/pass';
 // Ordinary adult and child fares published by the municipal transport bureaus.
 export const CITY_SUBWAY_PASSES: PassItem[] = [
   {
+    id: 'nagoya-subway-24h', code: 'NG-01', name: '名古屋地铁全线 24 小时券',
+    jaName: '地下鉄全線24時間券', enName: 'Nagoya Subway 24-Hour Ticket',
+    issuer: '名古屋市交通局', brandColor: '#B45309', regions: ['chubu'], category: 'subway',
+    validitySummary: '首次进闸起连续 24 小时', eligibility: 'anyone', ticketFormats: ['车站购票'],
+    expressPolicy: 'local_only', popularity: 79,
+    variants: [{ label: '地铁全线 24 小时', adultJpy: 760, childJpy: 380, days: 1 }],
+    includedLines: ['名古屋市营地铁全线，可在有效期内跨日使用。'],
+    keyDestinations: ['名古屋', '名古屋城', '大须观音', '荣', '东山公园', '名古屋港', '藤之丘'],
+    surchargeNotes: ['算账按一个旅行日估算。周末、节假日或每月 8 日可另行比较周末环保券。'],
+    exclusions: ['不含市巴士、JR、名铁、青波线和 Linimo。'],
+    keywords: ['名古屋地铁', '名古屋市营地铁', '名古屋水族馆'],
+  },
+  {
     id: 'sapporo-subway-day', code: 'SP-01', name: '札幌地铁一日券',
     jaName: '地下鉄専用1日乗車券・ドニチカキップ', enName: 'Sapporo Subway One-Day Ticket',
     issuer: '札幌市交通局', brandColor: '#087769', regions: ['hokkaido'], category: 'subway',

@@ -1,9 +1,12 @@
+import { travelersLabel } from '../data/travelers';
 import { formatCny, formatJpy } from '../data';
 import { getPassBookingGuide } from '../data/booking-channels';
 import { getCombinedPlanPerks } from '../data/pass-perks';
 import { STATION_BY_ID } from '../data/map-topology';
 import {
   formatDurationZh,
+  groupLegFare,
+  needsFare,
   type CustomTripEvaluation,
   type TripStop,
 } from '../data/station-trip-engine';
@@ -45,9 +48,11 @@ export function buildItineraryMarkdown({
       ? Math.round((best.savingJpy / evaluation.cashTotalJpy) * 100)
       : 0;
 
-  lines.push(`# GoToJapanPass 日本交通省钱攻略（${tripDays} 日 · 1 位成人）`);
+  lines.push(`# GoToJapanPass 日本交通省钱攻略（${tripDays} 日 · ${travelersLabel(evaluation.travelers)}）`);
+  if (evaluation.travelers.children > 0) lines.push('', '> 缺少儿童价或手动改价时，儿童票按成人半价估算。');
   lines.push('');
 
+  if (evaluation.legs.some(l => !l.routeSteps.length)) lines.push('> 自理路段不计入车程和通票覆盖，未补价的费用不计入合计。', '');
   // Overview summary
   lines.push('## 一、核心省钱结论');
   lines.push('');
@@ -55,17 +60,19 @@ export function buildItineraryMarkdown({
     `- **行程规模**：共 ${stops.length} 站 · ${evaluation.legs.length} 段城际/市内交通 · 预计 ${tripDays} 天 · 累计纯乘车约 ${formatDurationZh(evaluation.totalDurationMinutes)}`
   );
   lines.push(
-    `- **全程单买 / IC 卡参考总价**：${fmt(evaluation.cashTotalJpy)}`
+    `- **${evaluation.missingFares ? '已知交通费用小计' : '全程单买 / IC 卡参考总价'}**：${fmt(evaluation.cashTotalJpy)}`
   );
 
-  if (savesMoney && best) {
+  if (evaluation.missingFares) {
+    lines.push(`- 有 ${evaluation.missingFares} 段交通待补价，补齐后可比较全程费用。`);
+  } else if (savesMoney && best) {
     lines.push(
-      `- **推荐最优方案**：**${best.passes.map((p) => p.name).join(' + ')}**`
+      `- **推荐方案**：**${best.passes.map((p) => p.name).join(' + ')}**`
     );
     lines.push(
       `- **方案实付总支出**：${fmt(best.totalCostJpy)}（通票 ${fmtShort(best.passCostJpy)}${best.surchargeJpy > 0 ? ` + 补特急券 ${fmtShort(best.surchargeJpy)}` : ''}${best.uncoveredCashJpy > 0 ? ` + 未覆盖单买 ${fmtShort(best.uncoveredCashJpy)}` : ''}）`
     );
-    lines.push(`- **单人立省**：**${fmt(best.savingJpy)}（省 ${savePct}%）**`);
+    lines.push(`- **预计节省**：**${fmt(best.savingJpy)}（省 ${savePct}%）**`);
     lines.push('');
     lines.push('### 最佳通票启用窗口与购票规格');
     lines.push('');
@@ -143,14 +150,16 @@ export function buildItineraryMarkdown({
 
   evaluation.legs.forEach((leg, idx) => {
     const bd = savesMoney && best ? best.legBreakdown[idx] : undefined;
-    const fareNote = leg.isCustomFare
-      ? `${fmtShort(leg.oneWayJpy)}（已微调，原估 ${fmtShort(leg.estimatedOneWayJpy)}）`
-      : fmtShort(leg.oneWayJpy) + (leg.fareSource === 'estimate' ? '（里程估价）' :
-        leg.sourceUrl ? '（[票价来源](' + leg.sourceUrl + ')）' : '（参考）');
-    const covText = !bd
+    const fareNote = needsFare(leg) ? '待补价'
+      : leg.fareSource === 'missing' ? fmtShort(groupLegFare(leg, evaluation.travelers)) + '（手动填写）'
+      : leg.isCustomFare
+      ? `${fmtShort(groupLegFare(leg, evaluation.travelers))}（已微调，原成人单价 ${fmtShort(leg.estimatedOneWayJpy)}）`
+      : fmtShort(groupLegFare(leg, evaluation.travelers)) + (leg.fareSource === 'estimate' ? '（里程估价）' :
+        leg.sourceUrl ? '（[' + (leg.fareSource === 'reference' ? 'Yahoo! 路线参考' : '运营商票价') + ' · ' + leg.fareCheckedAt + '](' + leg.sourceUrl + ')）' : '（参考）');
+    const covText = !leg.routeSteps.length ? '交通自理' : !bd
       ? '单买/IC卡'
       : bd.status === 'included'
-        ? `✅ 全包（${bd.coveredByPassName}）`
+        ? bd.cashJpy > 0 ? `成人已覆盖，儿童另购 ${fmtShort(bd.cashJpy)}` : `✅ 全包（${bd.coveredByPassName}）`
         : bd.status === 'surcharge'
           ? `⚠️ 需补特急券 ${fmtShort(bd.surchargeJpy)}`
           : '➖ 未覆盖（单买）';
@@ -158,10 +167,16 @@ export function buildItineraryMarkdown({
       leg.operators.length > 0
         ? `[${leg.operators.map((o) => o.shortName).join('·')}] `
         : '';
+    const duration = leg.routeSteps.length ? `约 ${formatDurationZh(leg.durationMinutes)} / ${leg.distanceKm} km` : '—';
     lines.push(
-      `| 第 ${leg.day} 天 | ${leg.fromName} → ${leg.toName} | ${opText}${leg.modeLabel} | 约 ${formatDurationZh(leg.durationMinutes)} / ${leg.distanceKm} km | ${fareNote} | ${covText} |`
+      `| 第 ${leg.day} 天 | ${leg.fromName} → ${leg.toName} | ${opText}${leg.modeLabel} | ${duration} | ${fareNote} | ${covText} |`
     );
   });
+
+  const notes = [...new Set(evaluation.legs.map(leg => leg.fareNote).filter(Boolean))];
+  if (notes.length) {
+    lines.push('', '### 换乘与费用提醒', ...notes.map(note => '- ' + note));
+  }
 
   if (evaluation.plans.length > 0) {
     lines.push('');

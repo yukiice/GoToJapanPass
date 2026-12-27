@@ -1,5 +1,7 @@
+import { partyFare, SOLO, type Travelers } from './travelers';
+import { ROUTE_FARE_REFERENCES } from './route-fare-references';
 import { SOURCED_FARES } from './sourced-fares';
-import { eligibleVariant, isSingleRide, singleRideVariant } from './ticket-rules';
+import { eligibleVariant, isAdultOnly, REPEATABLE_LOCAL_PASSES, isSingleRide, singleRideVariant } from './ticket-rules';
 import { ALL_PASSES } from './index';
 import {
   CORRIDOR_BY_ID,
@@ -38,8 +40,24 @@ export interface CustomStationLeg {
   pathCoords: [number, number][];
   // Each step may have multiple equivalent corridors on the same operator and mode.
   routeSteps: string[][];
-  fareSource: 'reference' | 'estimate' | 'official';
+  fareSource: 'reference' | 'estimate' | 'official' | 'missing';
   sourceUrl?: string;
+  fareCheckedAt?: string;
+  fareNote?: string;
+  childOneWayJpy?: number;
+}
+
+export function needsFare(leg: CustomStationLeg) {
+  return leg.fareSource === 'missing' && !leg.isCustomFare;
+}
+
+export function childFare(leg: CustomStationLeg): number {
+  if (!leg.isCustomFare && leg.childOneWayJpy !== undefined) return leg.childOneWayJpy;
+  return Math.round(leg.oneWayJpy / 2);
+}
+
+export function groupLegFare(leg: CustomStationLeg, travelers: Travelers): number {
+  return partyFare(travelers, leg.oneWayJpy, childFare(leg)) * leg.count;
 }
 
 export type PaceLevel = 'relaxed' | 'moderate' | 'tight' | 'overload';
@@ -56,6 +74,7 @@ export interface DailyPaceSummary {
 }
 
 export function formatDurationZh(minutes: number): string {
+  if (minutes <= 0) return '时间待确认';
   const m = Math.max(1, Math.round(minutes));
   if (m < 60) return `${m}分钟`;
   const h = Math.floor(m / 60);
@@ -88,6 +107,7 @@ export interface CustomEvaluatedPlan {
   activationWindows: PassActivationWindow[];
   passCostJpy: number;
   childPassCostJpy: number;
+  childUncoveredCashJpy: number;
   uncoveredCashJpy: number;
   surchargeJpy: number;
   totalCostJpy: number;
@@ -98,6 +118,9 @@ export interface CustomEvaluatedPlan {
 }
 
 export interface CustomTripEvaluation {
+  travelers: Travelers;
+  missingFares: number;
+  singlePlans: CustomEvaluatedPlan[];
   legs: CustomStationLeg[];
   cashTotalJpy: number;
   totalDurationMinutes: number;
@@ -113,10 +136,6 @@ interface GraphEdge {
   mode: CorridorMode;
   distKm: number;
 }
-
-const PASS_BY_ID: Record<string, PassItem> = Object.fromEntries(
-  ALL_PASSES.map((p) => [p.id, p])
-);
 
 const MODE_LABELS: Record<CorridorMode, string> = {
   shinkansen: '新干线',
@@ -150,6 +169,12 @@ const NEX_FARES: Record<string, number> = {
 
 /** Reference fares, keyed by sorted station IDs. Only sourced fares are marked official. */
 export const EXACT_FARE_ANCHORS: Record<string, { jpy: number; modeLabel: string }> = {
+  // Preserve the combined fare on older shared trips that omit the ferry terminal.
+  'hiroshima|miyajima': {
+    jpy: ROUTE_FARE_REFERENCES['hiroshima|miyajimaguchi'].jpy + SOURCED_FARES['miyajima|miyajimaguchi'].jpy,
+    modeLabel: 'JR 山阳本线 + 宫岛渡轮',
+  },
+  ...ROUTE_FARE_REFERENCES,
   ...SOURCED_FARES,
   ...Object.fromEntries(Object.entries(NEX_FARES).map(([key, jpy]) =>
     [key, { jpy, modeLabel: "JR 成田特快 N'EX" }])),
@@ -158,9 +183,6 @@ export const EXACT_FARE_ANCHORS: Record<string, { jpy: number; modeLabel: string
   'hnd|shinagawa': { jpy: 330, modeLabel: '京急羽田线' },
   'hamamatsucho|hnd': { jpy: 520, modeLabel: '东京单轨电车' },
   'hnd|tokyo': { jpy: 680, modeLabel: '机场线+JR' },
-  'maihama|tokyo': { jpy: 230, modeLabel: 'JR 京叶线' },
-  'maihama|shinjuku': { jpy: 410, modeLabel: 'JR 都市线' },
-  'oshiage|shibuya': { jpy: 250, modeLabel: '东京 Metro 半藏门线' },
   'karuizawa|tokyo': { jpy: 6020, modeLabel: '北陆新干线' },
   'echigo-yuzawa|tokyo': { jpy: 6990, modeLabel: '上越新干线' },
   'kawaguchiko|shinjuku': { jpy: 4130, modeLabel: '富士回游特急' },
@@ -175,20 +197,13 @@ export const EXACT_FARE_ANCHORS: Record<string, { jpy: number; modeLabel: string
   'shin-osaka|tokyo': { jpy: 14720, modeLabel: '东海道新干线' },
   'nagoya|tokyo': { jpy: 11300, modeLabel: '东海道新干线' },
   'shin-aomori|tokyo': { jpy: 17670, modeLabel: '东北新干线' },
-  'oishida|tokyo': { jpy: 12950, modeLabel: '山形新干线' },
   'kanazawa|tokyo': { jpy: 14380, modeLabel: '北陆新干线' },
   'kanazawa|karuizawa': { jpy: 11540, modeLabel: '北陆新干线' },
   'kanazawa|kyoto': { jpy: 7600, modeLabel: '北陆新干线+雷鸟' },
   'kanazawa|osaka': { jpy: 9410, modeLabel: '北陆新干线+雷鸟' },
   'nagoya|takayama': { jpy: 6140, modeLabel: 'JR 特急飞驒' },
-  'shirakawago|takayama': { jpy: 2600, modeLabel: '浓飞高速巴士' },
-  'kanazawa|shirakawago': { jpy: 2600, modeLabel: '北铁/浓飞巴士' },
   'shinano-omachi|toyama': { jpy: 10940, modeLabel: '立山黑部阿尔卑斯线' },
-  'kix|kyoto': { jpy: 3430, modeLabel: 'JR 特急 HARUKA' },
-  'kix|shin-osaka': { jpy: 2590, modeLabel: 'JR 特急 HARUKA' },
-  'kix|osaka': { jpy: 2430, modeLabel: 'JR 关空特急' },
   'kix|namba': { jpy: 1450, modeLabel: '南海 Rapi:t 特急' },
-  'osaka|usj': { jpy: 190, modeLabel: 'JR 梦咲线' },
   'kyoto|osaka': { jpy: 580, modeLabel: 'JR 新快速' },
   'nara|osaka': { jpy: 820, modeLabel: 'JR 大和路线' },
   'kobe|osaka': { jpy: 420, modeLabel: 'JR 神户线' },
@@ -197,18 +212,12 @@ export const EXACT_FARE_ANCHORS: Record<string, { jpy: number; modeLabel: string
   'okayama|shin-osaka': { jpy: 6230, modeLabel: '山阳新干线' },
   'hiroshima|shin-osaka': { jpy: 10630, modeLabel: '山阳新干线' },
   'hiroshima|osaka': { jpy: 10630, modeLabel: '山阳新干线' },
-  'hiroshima|miyajima': { jpy: 620, modeLabel: 'JR+宫岛渡轮' },
   'nakafurano|sapporo': { jpy: 5800, modeLabel: 'JR 富良野特急' },
-  'hakata|yufuin': { jpy: 5690, modeLabel: 'JR 由布院之森' },
-  'beppu|hakata': { jpy: 6230, modeLabel: 'JR 特急音速' },
-  'hakata|kumamoto': { jpy: 5230, modeLabel: '九州新干线' },
-  'hakata|nagasaki': { jpy: 6050, modeLabel: '西九州新干线' },
   'hakata|kagoshima': { jpy: 10940, modeLabel: '九州新干线' },
 };
 
 /** Official realistic one-way duration anchors in minutes (undirected pairs) */
 const EXACT_DURATION_ANCHORS: Record<string, number> = {
-  'asahikawa|asahiyama-zoo': 40,
   'nagoya|ngo': 38,
   'kanayama-atsuta|ngo': 32,
   'gifu|ngo': 67,
@@ -224,9 +233,6 @@ const EXACT_DURATION_ANCHORS: Record<string, number> = {
   'hnd|shinagawa': 15,
   'hamamatsucho|hnd': 18,
   'hnd|tokyo': 28,
-  'maihama|tokyo': 16,
-  'maihama|shinjuku': 42,
-  'oshiage|shibuya': 31,
   'karuizawa|tokyo': 68,
   'echigo-yuzawa|tokyo': 77,
   'kawaguchiko|shinjuku': 115,
@@ -243,20 +249,13 @@ const EXACT_DURATION_ANCHORS: Record<string, number> = {
   'nagoya|tokyo': 95,
   'sendai|tokyo': 92,
   'shin-aomori|tokyo': 195,
-  'oishida|tokyo': 205,
   'kanazawa|tokyo': 150,
   'kanazawa|karuizawa': 105,
   'kanazawa|kyoto': 135,
   'kanazawa|osaka': 160,
   'nagoya|takayama': 145,
-  'shirakawago|takayama': 50,
-  'kanazawa|shirakawago': 75,
   'shinano-omachi|toyama': 360,
-  'kix|kyoto': 75,
-  'kix|shin-osaka': 50,
-  'kix|osaka': 52,
   'kix|namba': 38,
-  'osaka|usj': 12,
   'kyoto|osaka': 29,
   'nara|osaka': 45,
   'kobe|osaka': 22,
@@ -265,7 +264,7 @@ const EXACT_DURATION_ANCHORS: Record<string, number> = {
   'okayama|shin-osaka': 48,
   'hiroshima|shin-osaka': 82,
   'hiroshima|osaka': 88,
-  'hiroshima|miyajima': 42,
+  'hiroshima|miyajima': 37,
   'cts|sapporo': 37,
   'otaru|sapporo': 34,
   'noboribetsu|sapporo': 75,
@@ -274,10 +273,6 @@ const EXACT_DURATION_ANCHORS: Record<string, number> = {
   'asahikawa|sapporo': 85,
   'furano|sapporo': 120,
   'nakafurano|sapporo': 115,
-  'hakata|yufuin': 135,
-  'beppu|hakata': 120,
-  'hakata|kumamoto': 38,
-  'hakata|nagasaki': 85,
   'hakata|kagoshima': 85,
 };
 
@@ -292,9 +287,6 @@ function estimateDurationMinutes(
 
   if (stA.region === 'okinawa' && stB.region === 'okinawa') {
     return Math.max(8, Math.round(6 + km / 0.45));
-  }
-  if (stA.region === 'okinawa' || stB.region === 'okinawa') {
-    return 155; // Cross-sea domestic flight + airport buffer
   }
   switch (mode) {
     case 'shinkansen':
@@ -318,6 +310,46 @@ function estimateDurationMinutes(
 
 function anchorKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+// A section of a connection can be requested in either direction.
+const CONNECTIONS = [
+  ['miyajima', 'miyajimaguchi', 'hiroshima', 'hiroshima-port', 'matsuyama-port', 'matsuyama', 'dogo-onsen'],
+  ['kishi', 'wakayama', 'kix'],
+  ['dogo-onsen', 'matsuyama', 'okayama'],
+];
+
+// Separate tickets must remain separate legs so that a rail pass cannot
+// inadvertently cover the connecting bus or private railway. A through fare
+// takes precedence over these suggested interchanges.
+export function routeStopIds(from: string, to: string, roundTrip = false): string[] {
+  let via: string | undefined;
+  const pair = anchorKey(from, to);
+  if (!EXACT_FARE_ANCHORS[pair] || pair === 'hiroshima|miyajima') {
+    for (const connection of CONNECTIONS) {
+      const start = connection.indexOf(from);
+      const end = connection.indexOf(to);
+      if (start < 0 || end < 0 || start === end) continue;
+      const oneWay = connection.slice(Math.min(start, end), Math.max(start, end) + 1);
+      if (start > end) oneWay.reverse();
+      return roundTrip ? [...oneWay, ...oneWay.slice(0, -1).reverse()] : oneWay;
+    }
+    for (const [destination, origin] of [[from, to], [to, from]]) {
+      const gateway = destination === 'ginzan-onsen' ? 'oishida'
+        : destination === 'asahiyama-zoo' ? 'asahikawa' : undefined;
+      if (gateway && EXACT_FARE_ANCHORS[anchorKey(origin, gateway)] &&
+          SOURCED_FARES[anchorKey(gateway, destination)]) {
+        via = gateway;
+        break;
+      }
+      if (SOURCED_FARES[anchorKey(destination, 'fujigaoka')]?.corridors === 'private-linimo' &&
+          SOURCED_FARES[anchorKey(origin, 'fujigaoka')]?.corridors === 'subway-nagoya') {
+        via = 'fujigaoka';
+      }
+    }
+  }
+  const stops = via ? [from, via, to] : [from, to];
+  return roundTrip ? [...stops, ...stops.slice(0, -1).reverse()] : stops;
 }
 
 /** Build static adjacency list over the station network */
@@ -444,14 +476,14 @@ function findShortestRailPath(fromId: string, toId: string, allowed?: Set<string
     }
   }
 
-  // Fallback direct geodesic if disconnected (e.g. Okinawa <-> Mainland Japan)
+  // Disconnected components have no known path, fare or running time.
   if (!prev.has(toId)) {
     return {
       routeSteps: [],
-      stationPath: [fromId, toId],
-      totalKm: Math.round(directKm),
+      stationPath: [],
+      totalKm: 0,
       dominantMode: 'jr',
-      modesUsed: new Set(['jr']),
+      modesUsed: new Set(),
       operators: [],
     };
   }
@@ -517,20 +549,16 @@ function findShortestRailPath(fromId: string, toId: string, allowed?: Set<string
 
 // Keep the fare, the line on the map and the usable ticket on the same service.
 const SERVICE_CORRIDORS: Record<string, string> = {
-  'kix|osaka': 'jrw-haruka', 'kix|kyoto': 'jrw-haruka', 'kix|shin-osaka': 'jrw-haruka',
-  'kix|tennoji': 'jrw-haruka', 'kix|namba': 'private-nankai-airport',
+  'kix|namba': 'private-nankai-airport',
   'kix|nara': 'jrw-haruka jrw-kansai-core', 'kix|kobe': 'jrw-haruka jrw-kobe-himeji',
-  'kix|usj': 'jrw-kansai-core jrw-yumesaki-usj', 'kyoto|usj': 'jrw-kansai-core jrw-yumesaki-usj',
   'kyoto|osaka': 'jrw-kansai-core', 'nara|osaka': 'jrw-kansai-core',
   'kyoto|nara': 'jrw-kansai-core', 'kobe|osaka': 'jrw-kobe-himeji jrw-kobe-mini',
-  'osaka|usj': 'jrw-yumesaki-usj', 'himeji|osaka': 'jrw-kobe-himeji',
+  'hiroshima|miyajima': 'jrw-sanyo-local ferry-miyajima',
   'hiroshima|osaka': 'jrw-kansai-core shink-sanyo-east shink-sanyo-mid',
   'osaka|tokyo': 'jrw-kansai-core shink-tokaido-kyoto-osaka shink-tokaido-chubu shink-tokaido-kanto',
   'nippori|nrt': 'private-keisei-skyliner', 'nrt|ueno': 'private-keisei-skyliner',
   'hamamatsucho|hnd': 'jr-tokyo-monorail', 'hnd|shinagawa': 'private-keikyu-haneda',
-  'hnd|tokyo': 'jr-tokyo-monorail jr-yamanote', 'maihama|tokyo': 'jr-keiyo-maihama',
-  'maihama|shinjuku': 'jr-chuo-kanto jr-keiyo-maihama',
-  'oshiage|shibuya': 'metro-tokyo-core metro-tokyo-detail',
+  'hnd|tokyo': 'jr-tokyo-monorail jr-yamanote',
   'hakone-yumoto|shinjuku': 'private-odakyu-odawara',
   'kamakura-kokomae|shinjuku': 'private-odakyu-odawara private-odakyu-enoshima private-enoden',
   'kawaguchiko|shinjuku': 'jr-chuo-kanto private-fujikyu',
@@ -541,9 +569,6 @@ const SERVICE_CORRIDORS: Record<string, string> = {
   'kanazawa|osaka': 'shink-hokuriku-west shink-hokuriku-core jrw-thunderbird',
   'kanazawa|kyoto': 'shink-hokuriku-west shink-hokuriku-core jrw-thunderbird',
   'kinosaki|osaka': 'jrw-kansai-core jrw-kinosaki-tango',
-  'hakata|yufuin': 'jrk-fukuoka-wide jrk-northern',
-  'beppu|hakata': 'jrk-fukuoka-wide jrk-northern',
-  'hakata|nagasaki': 'jrk-fukuoka-wide jrk-northern shink-nishikyushu',
   'nagoya|takayama': 'jrc-takayama',
   'shinjuku|tokyo': 'jr-chuo-kanto',
 };
@@ -560,9 +585,9 @@ export function buildCustomStationLeg(
   if (!stA || !stB || fromId === toId) return null;
 
   const pair = anchorKey(fromId, toId);
+  const source = SOURCED_FARES[pair] ?? ROUTE_FARE_REFERENCES[pair];
   const service = NEX_FARES[pair] ? 'jr-nex jr-nex-yokohama'
-    : SOURCED_FARES[pair]?.corridors ?? SERVICE_CORRIDORS[pair];
-  const sourceUrl = SOURCED_FARES[pair]?.url;
+    : source?.corridors ?? SERVICE_CORRIDORS[pair];
   const route = findShortestRailPath(fromId, toId, service ? new Set(service.split(' ')) : undefined);
   const pathCoords: [number, number][] = route.stationPath
     .map((id) => STATION_BY_ID[id]?.coords)
@@ -572,7 +597,10 @@ export function buildCustomStationLeg(
   let oneWayJpy: number;
   let modeLabel: string;
 
-  if (exact) {
+  if (!route.routeSteps.length) {
+    oneWayJpy = 0;
+    modeLabel = '交通自理';
+  } else if (exact) {
     oneWayJpy = exact.jpy;
     modeLabel = exact.modeLabel;
   } else {
@@ -584,13 +612,12 @@ export function buildCustomStationLeg(
       // No through fare on file. Keep the express component in the estimate.
       modeLabel = pair === 'kix|tennoji' ? 'JR 特急 HARUKA' : 'HARUKA + JR 在来线换乘';
       oneWayJpy = Math.round((1150 + km * 25) / 10) * 10;
+    } else if (stA.region === 'okinawa' && stB.region === 'okinawa' && route.modesUsed.has('bus')) {
+      modeLabel = route.modesUsed.size > 1 ? '冲绳单轨 + 巴士' : '冲绳巴士';
+      oneWayJpy = Math.round((450 + km * 23) / 10) * 10;
     } else if (stA.region === 'okinawa' && stB.region === 'okinawa') {
       oneWayJpy = Math.min(400, Math.max(250, Math.round((230 + km * 14) / 10) * 10));
       modeLabel = '冲绳单轨电车';
-    } else if (stA.region === 'okinawa' || stB.region === 'okinawa') {
-      // Cross-sea flight/ferry not covered by rail passes
-      oneWayJpy = 18000;
-      modeLabel = '跨海交通（不含于铁路通票）';
     } else if (m === 'ropeway') {
       oneWayJpy = Math.round((1000 + km * 120) / 10) * 10;
     } else if (m === 'ferry') {
@@ -610,7 +637,8 @@ export function buildCustomStationLeg(
     }
   }
 
-  const durationMinutes = estimateDurationMinutes(
+  const timetableMinutes = source?.origin === fromId ? source?.minutes : source?.reverseMinutes ?? source?.minutes;
+  const durationMinutes = !route.routeSteps.length ? 0 : timetableMinutes ?? estimateDurationMinutes(
     stA,
     stB,
     route.totalKm,
@@ -634,14 +662,17 @@ export function buildCustomStationLeg(
     count,
     pathCoords,
     routeSteps: route.routeSteps,
-    fareSource: !exact ? 'estimate' : sourceUrl ? 'official' : 'reference',
-    sourceUrl,
+    fareSource: !route.routeSteps.length ? 'missing' : !exact ? 'estimate' : SOURCED_FARES[pair] ? 'official' : 'reference',
+    sourceUrl: source?.url,
+    fareCheckedAt: source?.checkedAt,
+    fareNote: source?.note ?? (pair === 'hiroshima|miyajima' ? SOURCED_FARES['miyajima|miyajimaguchi'].note : undefined),
+    childOneWayJpy: route.routeSteps.length ? source?.childJpy : undefined,
   };
 }
 
 type LegHit = { status: 'included' | 'surcharge'; surchargeJpy: number };
 
-function checkPassCoversLeg(pass: PassItem, leg: CustomStationLeg): LegHit | null {
+function checkPassCoversLeg(pass: PassItem, leg: CustomStationLeg, travelers: Travelers): LegHit | null {
   const { routeSteps, fromId, toId } = leg;
   if (!routeSteps.length) return null;
   const sets = PASS_CORRIDOR_SETS[pass.id];
@@ -668,12 +699,13 @@ function checkPassCoversLeg(pass: PassItem, leg: CustomStationLeg): LegHit | nul
   if (!routeSteps.every(ids => ids.some(id => sets.all.has(id)))) return null;
   if (routeSteps.every(ids => ids.some(id => sets.included.has(id) ||
     (pass.id === 'jr-pass-national' && id.startsWith('shink-')) ||
-    (pass.id === 'meitetsu-2day-free' && leg.fareSource === 'official')))) {
+    (pass.id === 'meitetsu-2day-free' && leg.modeLabel.startsWith('名铁') && leg.modeLabel.includes('普通车'))))) {
     return { status: 'included', surchargeJpy: 0 };
   }
   const surchargeJpy = leg.distanceKm < 25 ? 0 :
     Math.min(1800, Math.round((500 + leg.distanceKm * 10) / 100) * 100);
-  return surchargeJpy < leg.oneWayJpy ? { status: 'surcharge', surchargeJpy } : null;
+  return partyFare(travelers, surchargeJpy) < partyFare(travelers, leg.oneWayJpy, childFare(leg))
+    ? { status: 'surcharge', surchargeJpy } : null;
 }
 
 interface ChosenPassWindow {
@@ -684,7 +716,46 @@ interface ChosenPassWindow {
   startDay: number;
   endDay: number;
   isDated: boolean;
+  purchaseLabel?: string;
   hits: (LegHit | null)[];
+}
+
+// Weighted interval scheduling over travel days. Keep cash on low-use days
+// and never charge for two overlapping periods of the same ticket.
+function combineLocalTickets(options: { ticket: ChosenPassWindow; saving: number }[], days: number) {
+  type Choice = { saving: number; tickets: ChosenPassWindow[] };
+  const best: Choice[] = [{ saving: 0, tickets: [] }];
+  for (let day = 1; day <= days; day++) {
+    let winner = best[day - 1];
+    for (const { ticket, saving } of options) {
+      if (ticket.endDay !== day) continue;
+      const previous = best[ticket.startDay - 1];
+      const total = previous.saving + saving;
+      if (total > winner.saving || (total === winner.saving && previous.tickets.length + 1 < winner.tickets.length)) {
+        winner = { saving: total, tickets: [...previous.tickets, ticket] };
+      }
+    }
+    best.push(winner);
+  }
+  const { tickets } = best[days];
+  if (tickets.length < 2) return null;
+  const first = tickets[0];
+  const hits = first.hits.map((_, i) => tickets.find(t => t.hits[i])?.hits[i] ?? null);
+  const counts = new Map<string, number[]>();
+  for (const ticket of tickets) {
+    const starts = counts.get(ticket.variantLabel) ?? [];
+    starts.push(ticket.startDay);
+    counts.set(ticket.variantLabel, starts);
+  }
+  const purchases = [...counts];
+  return {
+    ...first, hits, endDay: tickets[tickets.length - 1].endDay,
+    adultJpy: tickets.reduce((sum, t) => sum + t.adultJpy, 0),
+    childJpy: tickets.reduce((sum, t) => sum + t.childJpy, 0),
+    variantLabel: purchases.map(([name, starts]) => name + ' × ' + starts.length).join('、'),
+    purchaseLabel: purchases.map(([name, starts]) =>
+      (purchases.length > 1 ? name + ' ' : '') + '第 ' + starts.join('、') + ' 天分别启用').join('，'),
+  };
 }
 
 function formatActivationLabel(
@@ -713,11 +784,41 @@ function findBestWindowForPass(
   pass: PassItem,
   legs: CustomStationLeg[],
   effectiveTripDays: number,
+  travelers: Travelers,
   focusMask?: boolean[]
 ): ChosenPassWindow | null {
   const hits = legs.map((leg, i) =>
-    focusMask && !focusMask[i] ? null : checkPassCoversLeg(pass, leg));
+    focusMask && !focusMask[i] ? null : checkPassCoversLeg(pass, leg, travelers));
   if (!hits.some(Boolean)) return null;
+
+  // Each pair of rides consumes one ticket. A leg is either a single
+  // journey or a return, and user-edited fares can make singles cheaper.
+  if (pass.id === 'okinawa-shuttle-two') {
+    const variant = pass.variants[0];
+    const selected = hits.map((): LegHit | null => null);
+    const singles: number[] = [];
+    let quantity = 0;
+    legs.forEach((leg, i) => {
+      if (!hits[i]) return;
+      if (leg.count === 1) singles.push(i);
+      if (leg.count === 2 && leg.oneWayJpy * 2 > variant.adultJpy) {
+        selected[i] = hits[i];
+        quantity++;
+      }
+    });
+    singles.sort((a, b) => legs[b].oneWayJpy - legs[a].oneWayJpy);
+    for (let j = 1; j < singles.length; j += 2) {
+      const a = singles[j - 1], b = singles[j];
+      if (legs[a].oneWayJpy + legs[b].oneWayJpy <= variant.adultJpy) break;
+      selected[a] = hits[a];
+      selected[b] = hits[b];
+      quantity++;
+    }
+    if (!quantity) return null;
+    return { pass, adultJpy: variant.adultJpy * quantity, childJpy: 0,
+      variantLabel: variant.label + ' × ' + quantity, hits: selected,
+      startDay: 1, endDay: effectiveTripDays, isDated: false };
+  }
 
   // Airport singles are purchased per ride. A mixed itinerary can use different
   // destinations without applying the cheapest variant to all legs.
@@ -727,7 +828,8 @@ function findBestWindowForPass(
     const quantities = new Map<string, number>();
     legs.forEach((leg, i) => {
       const variant = singleRideVariant(pass, leg.fromId, leg.toId);
-      if (!hits[i] || !variant || variant.adultJpy >= leg.oneWayJpy) {
+      const cash = partyFare(travelers, leg.oneWayJpy, childFare(leg));
+      if (!hits[i] || !variant || partyFare(travelers, variant.adultJpy, variant.childJpy) >= cash) {
         hits[i] = null;
         return;
       }
@@ -740,6 +842,9 @@ function findBestWindowForPass(
     return { pass, adultJpy, childJpy, variantLabel, hits, startDay: 1, endDay: effectiveTripDays, isDated: false };
   }
 
+  const canRepeat = REPEATABLE_LOCAL_PASSES.has(pass.id) && effectiveTripDays > 1;
+  const options: { ticket: ChosenPassWindow; saving: number }[] = [];
+  const adultOnly = isAdultOnly(pass.id);
   let best: ChosenPassWindow | null = null;
   let bestSaving = -Infinity;
   for (const variant of pass.variants) {
@@ -777,23 +882,32 @@ function findBestWindowForPass(
         const back = covered.filter(l => l.toId === origin).reduce((n, l) => n + l.count, 0);
         if (out > 1 || back > 1) continue;
       }
-      const saving = active.reduce((sum, hit, i) => sum +
-        (hit ? (legs[i].oneWayJpy - hit.surchargeJpy) * legs[i].count : 0), -variant.adultJpy);
+      const childJpy = adultOnly ? 0 : variant.childJpy ?? Math.round(variant.adultJpy / 2);
+      const saving = active.reduce((sum, hit, i) => {
+        if (!hit) return sum;
+        const leg = legs[i];
+        const saved = adultOnly
+          ? travelers.adults * (leg.oneWayJpy - hit.surchargeJpy)
+          : partyFare(travelers, leg.oneWayJpy, childFare(leg)) - partyFare(travelers, hit.surchargeJpy);
+        return sum + saved * leg.count;
+      }, -partyFare(travelers, variant.adultJpy, childJpy));
+      const ticket = { pass, variantLabel: variant.label, adultJpy: variant.adultJpy,
+        childJpy, startDay, endDay, isDated: true, hits: active };
+      if (canRepeat && saving > 0) options.push({ ticket, saving });
       if (saving <= bestSaving) continue;
       bestSaving = saving;
-      best = { pass, variantLabel: variant.label, adultJpy: variant.adultJpy,
-        childJpy: variant.childJpy ?? Math.round(variant.adultJpy / 2),
-        startDay, endDay, isDated: true, hits: active };
+      best = ticket;
     }
   }
-  return best;
+  return options.length > 1 ? combineLocalTickets(options, effectiveTripDays) ?? best : best;
 }
 
 function evaluateChosenWindows(
   chosenList: ChosenPassWindow[],
   legs: CustomStationLeg[],
   effectiveTripDays: number,
-  cashTotalJpy: number
+  cashTotalJpy: number,
+  travelers: Travelers
 ): CustomEvaluatedPlan | null {
   if (chosenList.length === 0) return null;
 
@@ -802,8 +916,10 @@ function evaluateChosenWindows(
   const activationWindows: PassActivationWindow[] = [];
 
   for (const ch of chosenList) {
-    passCostJpy += ch.adultJpy;
-    variantLabels.push(`${ch.pass.name}（${ch.variantLabel}）`);
+    passCostJpy += partyFare(travelers, ch.adultJpy, ch.childJpy);
+    variantLabels.push(ch.pass.id === 'okinawa-shuttle-two'
+      ? `${ch.pass.issuer} · ${ch.variantLabel}`
+      : `${ch.pass.name}（${ch.variantLabel}）`);
     const fmtWin = formatActivationLabel(
       ch.startDay,
       ch.endDay,
@@ -816,12 +932,13 @@ function evaluateChosenWindows(
       variantLabel: ch.variantLabel,
       startDay: ch.startDay,
       endDay: ch.endDay,
-      isSubWindow: fmtWin.isSubWindow,
-      label: fmtWin.label,
+      isSubWindow: !!ch.purchaseLabel || fmtWin.isSubWindow,
+      label: ch.pass.id === 'okinawa-shuttle-two' ? '每张限乘两次，儿童另购普通票' : ch.purchaseLabel ?? fmtWin.label,
     });
   }
 
   let uncoveredCashJpy = 0;
+  let childUncoveredCashJpy = 0;
   let surchargeJpy = 0;
   let coveredLegCount = 0;
   const legBreakdown: LegCoverageStatus[] = [];
@@ -831,6 +948,7 @@ function evaluateChosenWindows(
       status: 'included' | 'surcharge';
       surchargeJpy: number;
       passName: string;
+      coversChild: boolean;
     } | null = null;
 
     for (const ch of chosenList) {
@@ -841,24 +959,29 @@ function evaluateChosenWindows(
             status: hit.status,
             surchargeJpy: hit.surchargeJpy,
             passName: ch.pass.name,
+            coversChild: !isAdultOnly(ch.pass.id),
           };
         }
       }
     }
 
+    if (!bestHit?.coversChild) childUncoveredCashJpy += childFare(leg) * leg.count;
     if (bestHit) {
       coveredLegCount += 1;
-      const scTotal = bestHit.surchargeJpy * leg.count;
+      const scTotal = partyFare(travelers, bestHit.surchargeJpy,
+        bestHit.coversChild ? undefined : 0) * leg.count;
+      const childCash = bestHit.coversChild ? 0 : travelers.children * childFare(leg) * leg.count;
+      uncoveredCashJpy += childCash;
       surchargeJpy += scTotal;
       legBreakdown.push({
         legId: leg.id,
         status: bestHit.status,
         coveredByPassName: bestHit.passName,
         surchargeJpy: scTotal,
-        cashJpy: 0,
+        cashJpy: childCash,
       });
     } else {
-      const cashTotal = leg.oneWayJpy * leg.count;
+      const cashTotal = groupLegFare(leg, travelers);
       uncoveredCashJpy += cashTotal;
       legBreakdown.push({
         legId: leg.id,
@@ -876,6 +999,7 @@ function evaluateChosenWindows(
     variantLabels,
     activationWindows,
     passCostJpy,
+    childUncoveredCashJpy,
     childPassCostJpy: chosenList.reduce((n, ch) => n + ch.childJpy, 0),
     uncoveredCashJpy,
     surchargeJpy,
@@ -887,7 +1011,7 @@ function evaluateChosenWindows(
   };
 }
 
-function computeDailyPace(legs: CustomStationLeg[]): {
+function computeDailyPace(legs: CustomStationLeg[], travelers: Travelers): {
   totalDurationMinutes: number;
   dailyPace: DailyPaceSummary[];
 } {
@@ -909,7 +1033,7 @@ function computeDailyPace(legs: CustomStationLeg[]): {
     prev.legCount += 1;
     prev.minutes += mins;
     prev.km = Math.round((prev.km + leg.distanceKm * leg.count) * 10) / 10;
-    prev.cashJpy += leg.oneWayJpy * leg.count;
+    prev.cashJpy += groupLegFare(leg, travelers);
     byDay.set(leg.day, prev);
   }
 
@@ -920,14 +1044,16 @@ function computeDailyPace(legs: CustomStationLeg[]): {
       let paceLabel = '轻松';
       let advice: string | undefined;
 
-      if (agg.minutes > 270) {
+      if (agg.minutes === 0) {
+        paceLabel = '待确认';
+      } else if (agg.minutes > 270) {
         paceLevel = 'overload';
         paceLabel = '赶路预警';
         advice = `第 ${day} 天纯乘车约 ${formatDurationZh(agg.minutes)}，建议拆成两天或就近住宿一晚，减少折返`;
       } else if (agg.minutes > 185) {
         paceLevel = 'tight';
         paceLabel = '车程偏紧';
-        advice = `第 ${day} 天纯乘车约 ${formatDurationZh(agg.minutes)}，建议提前预约特急班次并留足换乘时间`;
+        advice = `第 ${day} 天纯乘车约 ${formatDurationZh(agg.minutes)}，建议提前核对班次，留足候车和换乘时间`;
       } else if (agg.minutes > 95) {
         paceLevel = 'moderate';
         paceLabel = '适中';
@@ -954,14 +1080,19 @@ function computeDailyPace(legs: CustomStationLeg[]): {
  */
 export function evaluateCustomStationTrip(
   legs: CustomStationLeg[],
-  tripDays: number
+  tripDays: number,
+  travelers: Travelers = SOLO
 ): CustomTripEvaluation {
-  const { totalDurationMinutes, dailyPace } = computeDailyPace(legs);
-  const cashTotalJpy = legs.reduce((s, l) => s + l.oneWayJpy * l.count, 0);
-  if (legs.length === 0 || cashTotalJpy === 0) {
+  const { totalDurationMinutes, dailyPace } = computeDailyPace(legs, travelers);
+  const cashTotalJpy = dailyPace.reduce((sum, day) => sum + day.totalCashJpy, 0);
+  const missingFares = legs.filter(needsFare).length;
+  if (legs.length === 0 || cashTotalJpy === 0 || missingFares) {
     return {
       legs,
-      cashTotalJpy: 0,
+      travelers,
+      singlePlans: [],
+      missingFares,
+      cashTotalJpy,
       totalDurationMinutes,
       dailyPace,
       plans: [],
@@ -979,77 +1110,45 @@ export function evaluateCustomStationTrip(
   >();
 
   for (const pass of ALL_PASSES) {
-    const bestWin = findBestWindowForPass(pass, legs, effectiveTripDays);
+    const bestWin = findBestWindowForPass(pass, legs, effectiveTripDays, travelers);
     if (!bestWin) continue;
     const plan = evaluateChosenWindows(
       [bestWin],
       legs,
       effectiveTripDays,
-      cashTotalJpy
+      cashTotalJpy,
+      travelers
     );
     if (plan) {
       singleWinners.set(pass.id, { plan, chosen: bestWin });
     }
   }
 
-  const evaluated: CustomEvaluatedPlan[] = Array.from(singleWinners.values()).map(
-    (w) => w.plan
-  );
+  const singles = [...singleWinners.values()].sort((a, b) => b.plan.savingJpy - a.plan.savingJpy);
+  const singlePlans = singles.map(w => w.plan);
+  const evaluated = [...singlePlans];
 
-  // Complementary 2-pass combos with independent sliding windows!
-  const topSingles = [...singleWinners.values()]
-    .sort((a, b) => b.plan.savingJpy - a.plan.savingJpy)
-    .slice(0, 14);
-
-  const seenCombos = new Set<string>();
-  for (let i = 0; i < topSingles.length; i++) {
-    const primary = topSingles[i];
-    const uncoveredMask = primary.plan.legBreakdown.map(
-      (b) => b.status === 'uncovered'
-    );
-    const hasUncovered = uncoveredMask.some(Boolean);
-
-    for (let j = i + 1; j < topSingles.length; j++) {
-      const secondary = topSingles[j];
-      const comboKey = [primary.chosen.pass.id, secondary.chosen.pass.id]
-        .sort()
-        .join('+');
-      if (seenCombos.has(comboKey)) continue;
-      seenCombos.add(comboKey);
-
-      const candidates: ChosenPassWindow[][] = [
-        [primary.chosen, secondary.chosen],
-      ];
-      if (hasUncovered) {
-        const compSec = findBestWindowForPass(
-          secondary.chosen.pass,
-          legs,
-          effectiveTripDays,
-          uncoveredMask
-        );
-        if (compSec) candidates.push([primary.chosen, compSec]);
+  // Try independent windows and let either pass fill the other's uncovered days.
+  const masks = singles.map(({ plan }) => plan.legBreakdown.map(b => b.status === 'uncovered'));
+  for (let i = 0; i < singles.length; i++) {
+    for (let j = i + 1; j < singles.length; j++) {
+      const a = singles[i], b = singles[j];
+      const candidates = [[a.chosen, b.chosen]];
+      if (masks[i].some(Boolean)) {
+        const fill = findBestWindowForPass(b.chosen.pass, legs, effectiveTripDays, travelers, masks[i]);
+        if (fill) candidates.push([a.chosen, fill]);
       }
-
-      let bestComboPlan: CustomEvaluatedPlan | null = null;
+      if (masks[j].some(Boolean)) {
+        const fill = findBestWindowForPass(a.chosen.pass, legs, effectiveTripDays, travelers, masks[j]);
+        if (fill) candidates.push([fill, b.chosen]);
+      }
+      let best: CustomEvaluatedPlan | null = null;
       for (const pair of candidates) {
-        const p = evaluateChosenWindows(
-          pair,
-          legs,
-          effectiveTripDays,
-          cashTotalJpy
-        );
-        if (p && (!bestComboPlan || p.savingJpy > bestComboPlan.savingJpy)) {
-          bestComboPlan = p;
-        }
+        const plan = evaluateChosenWindows(pair, legs, effectiveTripDays, cashTotalJpy, travelers);
+        if (plan && plan.savingJpy > a.plan.savingJpy && plan.savingJpy > b.plan.savingJpy &&
+            (!best || plan.savingJpy > best.savingJpy)) best = plan;
       }
-
-      if (
-        bestComboPlan &&
-        bestComboPlan.savingJpy > primary.plan.savingJpy &&
-        bestComboPlan.savingJpy > secondary.plan.savingJpy
-      ) {
-        evaluated.push(bestComboPlan);
-      }
+      if (best) evaluated.push(best);
     }
   }
 
@@ -1065,22 +1164,12 @@ export function evaluateCustomStationTrip(
     return aBusOnly - bBusOnly;
   });
 
-  const jrNatPass = PASS_BY_ID['jr-pass-national'];
-  let nationalJrBenchmark: CustomEvaluatedPlan | null = null;
-  if (jrNatPass) {
-    const win = findBestWindowForPass(jrNatPass, legs, effectiveTripDays);
-    if (win) {
-      nationalJrBenchmark = evaluateChosenWindows(
-        [win],
-        legs,
-        effectiveTripDays,
-        cashTotalJpy
-      );
-    }
-  }
-
+  const nationalJrBenchmark = singleWinners.get('jr-pass-national')?.plan ?? null;
   return {
     legs,
+    travelers,
+    singlePlans,
+    missingFares,
     cashTotalJpy,
     totalDurationMinutes,
     dailyPace,
@@ -1163,8 +1252,32 @@ export const MAP_STOP_PRESETS: MapStopPreset[] = [
   preset('nagoya-inuyama', '中部 3 日 · 名古屋与犬山', [
     ['ngo', 'nagoya'], ['inuyama', 'nagoya'], ['ngo'],
   ]),
+  preset('nagoya-subway', '名古屋一日 · 城堡、大须与水族馆', [
+    ['nagoya', 'nagoya-castle', 'sakae', 'osu-kannon', 'nagoya-port', 'nagoya'],
+  ]),
+  preset('nagoya-ghibli', '名古屋出发 · 吉卜力公园一日往返', [
+    ['nagoya', 'fujigaoka', 'ghibli-park', 'fujigaoka', 'nagoya'],
+  ]),
+  preset('ginzan-onsen', '东京出发 · 银山温泉住一晚', [
+    ['tokyo', 'oishida', 'ginzan-onsen'], ['oishida', 'tokyo'],
+  ]),
+  preset('shirakawago-bus', '高山出发 · 白川乡停留后到金泽', [
+    ['takayama', 'shirakawago', 'kanazawa'],
+  ]),
+  preset('okinawa-aquarium', '冲绳 2 日 · 机场往返美丽海水族馆', [
+    ['oka', 'churaumi-aquarium'], ['oka'],
+  ]),
+  preset('naoshima-day', '宇野港出发 · 直岛一日往返', [
+    ['uno-naoshima', 'naoshima-miyanoura', 'uno-naoshima'],
+  ]),
+  preset('naoshima-teshima', '高松出发 · 直岛与丰岛 2 日', [
+    ['takamatsu', 'naoshima-miyanoura'], ['teshima', 'naoshima-miyanoura', 'takamatsu'],
+  ]),
+  preset('wakayama-tama', '和歌山一日 · 贵志川线看猫站长', [
+    ['wakayama', 'idakiso', 'kishi', 'wakayama'],
+  ]),
   preset('hiroshima-weekend', '大阪出发 · 广岛宫岛 2 日', [
-    ['osaka', 'hiroshima'], ['miyajima', 'hiroshima', 'osaka'],
+    ['osaka', 'hiroshima'], ['miyajimaguchi', 'miyajima', 'miyajimaguchi', 'hiroshima', 'osaka'],
   ]),
   {
     id: 'preset-tokyo-6d-combo',
@@ -1219,6 +1332,7 @@ export const MAP_STOP_PRESETS: MapStopPreset[] = [
       { stationId: 'kurashiki', day: 4 },
       { stationId: 'wakayama', day: 5 },
       { stationId: 'kishi', day: 5 },
+      { stationId: 'wakayama', day: 5 },
       { stationId: 'kix', day: 5 },
     ],
   },
@@ -1255,7 +1369,7 @@ export const MAP_STOP_PRESETS: MapStopPreset[] = [
   },
   {
     id: 'preset-hokuriku-arch-7d',
-    name: '北陆拱形：东京—金泽—京都—神户 7 日',
+    name: '北陆拱形 · 东京—金泽—京都—姬路 7 日',
     subtitle: '成田机场 → 东京 → 轻井泽 → 金泽 → 和仓温泉 → 京都 → 大阪 → 姬路 → 关西机场',
     tripDays: 7,
     stops: [
@@ -1297,9 +1411,15 @@ export const MAP_STOP_PRESETS: MapStopPreset[] = [
       { stationId: 'kix', day: 1 },
       { stationId: 'shin-osaka', day: 1 },
       { stationId: 'hiroshima', day: 2 },
+      { stationId: 'miyajimaguchi', day: 2 },
       { stationId: 'miyajima', day: 2 },
+      { stationId: 'miyajimaguchi', day: 3 },
+      { stationId: 'hiroshima', day: 3 },
+      { stationId: 'hiroshima-port', day: 3 },
+      { stationId: 'matsuyama-port', day: 3 },
       { stationId: 'matsuyama', day: 3 },
       { stationId: 'dogo-onsen', day: 3 },
+      { stationId: 'matsuyama', day: 4 },
       { stationId: 'okayama', day: 4 },
       { stationId: 'kurashiki', day: 4 },
       { stationId: 'shin-osaka', day: 5 },
@@ -1308,12 +1428,14 @@ export const MAP_STOP_PRESETS: MapStopPreset[] = [
   {
     id: 'preset-tohoku-snow-5d',
     name: '东北温泉赏雪：银山—山形—盛冈—新青森 5 日',
-    subtitle: '东京 → 仙台 → 大石田(银山) → 山形 → 盛冈 → 新青森 → 东京（JR 干线）',
+    subtitle: '东京 → 仙台 → 大石田换巴士至银山温泉 → 山形 → 盛冈 → 新青森 → 东京（JR 干线）',
     tripDays: 5,
     stops: [
       { stationId: 'tokyo', day: 1 },
       { stationId: 'sendai', day: 1 },
       { stationId: 'oishida', day: 2 },
+      { stationId: 'ginzan-onsen', day: 2 },
+      { stationId: 'oishida', day: 3 },
       { stationId: 'yamagata', day: 3 },
       { stationId: 'morioka', day: 4 },
       { stationId: 'shin-aomori', day: 4 },

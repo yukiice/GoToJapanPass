@@ -30,6 +30,7 @@ import {
   type PassItem,
 } from '../types/pass';
 import { formatCny, formatJpy } from '../data';
+import { SOURCED_FARES } from '../data/sourced-fares';
 import { getPassBookingGuide } from '../data/booking-channels';
 import { getPassPerks } from '../data/pass-perks';
 import { JapanPassMap } from './JapanPassMap';
@@ -109,7 +110,10 @@ export function PassDetailDrawer({
     ? (pass.variants[selectedVariantIdx] ?? pass.variants[0])
     : null;
   const hasSeparateChildPrice = activeVariant?.childJpy !== undefined;
-  const childUnitJpy = activeVariant?.childJpy ?? activeVariant?.adultJpy ?? 0;
+  const shuttle = pass?.id === 'okinawa-shuttle-two';
+  const childUnitJpy = shuttle
+    ? SOURCED_FARES['churaumi-aquarium|oka'].childJpy! * 2
+    : activeVariant?.childJpy ?? activeVariant?.adultJpy ?? 0;
   const totalJpy = activeVariant
     ? activeVariant.adultJpy * adults + childUnitJpy * children
     : 0;
@@ -468,7 +472,7 @@ export function PassDetailDrawer({
                     </AnimatePresence>
                     {children > 0 && !hasSeparateChildPrice && (
                       <div className="mt-0.5 text-[10px] text-amber-700">
-                        该规格无独立儿童票，儿童暂按成人价计
+                        {shuttle ? '儿童按那霸机场至美丽海水族馆往返普通票计算' : '该规格无独立儿童票，儿童暂按成人价计'}
                       </div>
                     )}
                   </div>

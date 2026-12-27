@@ -21,3 +21,19 @@ export function eligibleVariant(pass: PassItem, variant: PriceVariant, stops: Se
   }
   return true;
 }
+
+// A missing child price normally means an estimate. These tickets explicitly
+// require children to purchase a regular fare instead.
+export function isAdultOnly(passId: string): boolean {
+  return passId === 'okinawa-shuttle-two' || passId === 'seibu-kawagoe-pass';
+}
+
+// Only ordinary local products for which separate purchases can cover
+// different days. Never repeat a regional rail, tourist bundle or airport pass.
+export const REPEATABLE_LOCAL_PASSES = new Set([
+  'jr-tokunai-pass', 'tokyo-subway-ticket', 'tokyo-metro-24h', 'toei-one-day-pass',
+  'yurikamome-1day', 'rinkai-line-1day', 'enoden-noriorikun', 'linimo-day',
+  'wakayama-kishigawa-day', 'osaka-metro-enjoy-eco', 'kyoto-subway-bus-1day',
+  'kyoto-subway-1day', 'okinawa-yui-rail-pass', 'nagoya-subway-24h',
+  'sapporo-subway-day', 'fukuoka-subway-day',
+]);

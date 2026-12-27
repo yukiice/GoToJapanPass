@@ -1,7 +1,12 @@
+import { TripDrafts } from './TripDrafts';
+import { SOLO, partyFare, travelersLabel, type Travelers } from '../data/travelers';
+import { looksLikeItinerary, preserveTripRows } from '../utils/itinerary-input';
 import { findPlaces, parseRoute, shortName, type RouteQuery } from '../data/place-search';
 import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ClipboardList,
+  Undo2,
   Calculator,
   Plus,
   Minus,
@@ -32,8 +37,6 @@ import {
   Gift,
   Users,
   RefreshCw,
-  FolderHeart,
-  Save,
 } from 'lucide-react';
 import { formatCny, formatJpy } from '../data';
 import {
@@ -42,14 +45,17 @@ import {
   TRIP_TEMPLATES,
   convertClassicLegsToStops,
   evaluateTripSavings,
+  classicRideFare,
   type SelectedTripLeg,
 } from '../data/trip-planner';
 import { MAP_STATIONS, STATION_BY_ID } from '../data/map-topology';
 import {
   MAP_STOP_PRESETS,
-  buildLegsFromStopSequence,
-  evaluateCustomStationTrip,
+  childFare,
+  groupLegFare,
+  needsFare,
   formatDurationZh,
+  type CustomTripEvaluation,
   type PassActivationWindow,
   type TripStop,
 } from '../data/station-trip-engine';
@@ -74,6 +80,7 @@ import type { PassItem, RegionId } from '../types/pass';
 
 interface TripSavingsViewProps {
   onPreviewRoute: (route: RouteQuery) => void;
+  onImport: (text: string, afterImport: () => void) => void;
   currency: 'JPY' | 'CNY';
   cnyRate: number;
   fxUpdatedLabel?: string;
@@ -81,12 +88,13 @@ interface TripSavingsViewProps {
   onRefreshFxRate: () => void;
   tripStops: TripStop[];
   tripDays: number;
-  fareOverrides: Record<string, number>;
+  evaluation: CustomTripEvaluation;
+  onTravelersChange: (next: Travelers) => void;
   savedDrafts: SavedTripDraft[];
-  onSaveDraft: (customName?: string) => void;
+  onSaveDraft: (customName?: string) => boolean;
   onLoadDraft: (draft: SavedTripDraft) => void;
-  onDeleteDraft: (draftId: string) => void;
-  onAddTripStop: (stationId: string) => void;
+  onDeleteDraft: (draftId: string) => boolean;
+  onAddTripStop: (stationId: string, day?: number) => void;
   onRemoveTripStopAt: (index: number) => void;
   onUpdateTripStopDay: (index: number, day: number) => void;
   onMoveTripStop: (index: number, delta: -1 | 1) => void;
@@ -94,6 +102,7 @@ interface TripSavingsViewProps {
   onResetAllFareOverrides: () => void;
   onClearTripStops: () => void;
   onSetTripStops: (stops: TripStop[], days?: number) => void;
+  onUndoTrip?: () => void;
   onSetTripDays: (days: number) => void;
   onShareTrip: (explicitPassIds?: string[]) => void;
   onExportMarkdown: () => void;
@@ -104,6 +113,7 @@ interface TripSavingsViewProps {
   onComparePasses: (passIds: string[]) => void;
 }
 
+const QUICK_DAYS = [1, 2, 3, 5, 7, 14];
 const DAY_OPTIONS = [1, 2, 3, 5, 6, 7, 10, 14];
 
 const LEG_REGION_TABS: { id: RegionId | 'all'; label: string }[] = [
@@ -123,12 +133,14 @@ export function TripSavingsView({
   onRefreshFxRate,
   tripStops,
   tripDays,
-  fareOverrides,
+  evaluation: stationEval,
+  onTravelersChange,
   savedDrafts,
   onSaveDraft,
   onLoadDraft,
   onDeleteDraft,
   onPreviewRoute,
+  onImport,
   onAddTripStop,
   onRemoveTripStopAt,
   onUpdateTripStopDay,
@@ -138,6 +150,7 @@ export function TripSavingsView({
   onClearTripStops,
   onSetTripStops,
   onSetTripDays,
+  onUndoTrip,
   onShareTrip,
   onExportMarkdown,
   onPrintItinerary,
@@ -164,9 +177,8 @@ export function TripSavingsView({
   const [fareDraft, setFareDraft] = useState<string>('');
   const [pinnedPlanIds, setPinnedPlanIds] = useState<string[]>([]);
   const [focusedDay, setFocusedDay] = useState<number | null>(null);
-  // Strictly defaults to 1 adult + 0 children (optional family calculator)
-  const [adults, setAdults] = useState<number>(1);
-  const [children, setChildren] = useState<number>(0);
+  const { travelers, legs: stationLegs } = stationEval;
+  const { adults, children } = travelers;
 
   // Classic 33-leg mode state
   const [activeTemplateId, setActiveTemplateId] = useState<string>(
@@ -181,33 +193,35 @@ export function TripSavingsView({
   const [legRegionTab, setLegRegionTab] = useState<RegionId | 'all'>('kanto');
 
   const [showPresets, setShowPresets] = useState(false);
+  const bulkInput = looksLikeItinerary(stopQuery);
+  const openImport = () => onImport(stopQuery, clearSelection);
   const preview = useMemo(() => parseRoute(stopQuery), [stopQuery]);
+  const clearSelection = () => {
+    setStopQuery('');
+    setActivePresetId('');
+    setShowPresets(false);
+    setFocusedDay(null);
+    setEditingLegId(null);
+    setPinnedPlanIds([]);
+  };
   const matchedStations = useMemo(() => findPlaces(stopQuery).map(hit => hit.station), [stopQuery]);
+  const lastStop = tripStops.at(-1);
+  const [appendDay, setAppendDay] = useState<number>();
+  useEffect(() => setAppendDay(undefined), [tripStops]);
+  const dayToAdd = Math.max(lastStop?.day ?? 1, appendDay ?? 1);
   const addStation = (id: string) => {
     setActivePresetId('');
     setShowPresets(false);
-    onAddTripStop(id);
+    onAddTripStop(id, dayToAdd);
     setStopQuery('');
   };
   const openPreview = (route: RouteQuery) => {
-    onPreviewRoute(route);
+    onPreviewRoute({ ...route, day: dayToAdd });
     setStopQuery('');
   };
-  const lastStop = tripStops.at(-1);
   const firstStop = tripStops[0];
-  const stationLegs = useMemo(
-    () => buildLegsFromStopSequence(tripStops, fareOverrides),
-    [tripStops, fareOverrides]
-  );
-  const stationEval = useMemo(
-    () => evaluateCustomStationTrip(stationLegs, tripDays),
-    [stationLegs, tripDays]
-  );
-
   const estimatedLegCount = stationLegs.filter(l => !l.isCustomFare && l.fareSource === 'estimate').length;
-  const usesEstimatedFare = stationLegs.some((leg, i) =>
-    !leg.isCustomFare && leg.fareSource === 'estimate' &&
-    stationEval.bestPlan && stationEval.bestPlan.legBreakdown[i].status !== 'uncovered');
+  const referenceCount = stationLegs.filter(l => !l.isCustomFare && l.fareSource === 'reference').length;
   const customFareCount = useMemo(
     () => stationLegs.filter((l) => l.isCustomFare).length,
     [stationLegs]
@@ -215,8 +229,8 @@ export function TripSavingsView({
 
   // Classic 33-leg evaluation
   const classicEval = useMemo(
-    () => evaluateTripSavings(selectedLegs, classicDays),
-    [selectedLegs, classicDays]
+    () => evaluateTripSavings(selectedLegs, classicDays, travelers),
+    [selectedLegs, classicDays, travelers]
   );
 
   const catalogForTab = useMemo(() => {
@@ -282,48 +296,30 @@ export function TripSavingsView({
     ? stationLegs.length
     : selectedLegs.length;
 
-  const bestPlan = activeEval.bestPlan;
   const isSingleAdult = adults === 1 && children === 0;
-  const groupMultiplier = adults + children * 0.5;
-  const headcountLabel = isSingleAdult
-    ? '1 人'
-    : children > 0
-      ? `${adults} 成人 + ${children} 儿童`
-      : `${adults} 成人`;
-
-  const scaleCashJpy = (singleAdultJpy: number) =>
-    isSingleAdult ? singleAdultJpy : Math.round(singleAdultJpy * groupMultiplier);
-
-  const scalePlanForGroup = (plan: (typeof activeEval.plans)[number]) => {
-    if (isSingleAdult) {
-      return {
-        passCostJpy: plan.passCostJpy,
-        surchargeJpy: plan.surchargeJpy,
-        uncoveredCashJpy: plan.uncoveredCashJpy,
-        totalCostJpy: plan.totalCostJpy,
-        savingJpy: plan.savingJpy,
-      };
-    }
-    const passCostJpy = plan.passCostJpy * adults + plan.childPassCostJpy * children;
-    const surchargeJpy = Math.round(plan.surchargeJpy * groupMultiplier);
-    const uncoveredCashJpy = Math.round(plan.uncoveredCashJpy * groupMultiplier);
-    const totalCostJpy = passCostJpy + surchargeJpy + uncoveredCashJpy;
-    const cashGroupJpy = scaleCashJpy(activeEval.cashTotalJpy);
-    return {
-      passCostJpy,
-      surchargeJpy,
-      uncoveredCashJpy,
-      totalCostJpy,
-      savingJpy: cashGroupJpy - totalCostJpy,
-    };
-  };
-
-  const groupCashTotalJpy = scaleCashJpy(activeEval.cashTotalJpy);
-  const bestGroupTotals = bestPlan ? scalePlanForGroup(bestPlan) : null;
-  const bestSavesMoney = Boolean(bestPlan && bestGroupTotals && bestGroupTotals.savingJpy > 0);
+  const headcountLabel = isSingleAdult ? '1 人' : travelersLabel(travelers);
+  const groupCashTotalJpy = activeEval.cashTotalJpy;
+  const pendingFares = isStationsMode ? stationEval.missingFares : 0;
+  const missingLeg = stationLegs.find(needsFare);
+  const dayShare = (cash: number) => groupCashTotalJpy ? cash / groupCashTotalJpy * 100 : 0;
+  const stationBestPlan = stationEval.bestPlan;
+  const bestPlan = activeEval.bestPlan;
+  const usesEstimatedFare = stationLegs.some((leg, i) =>
+    !leg.isCustomFare && leg.fareSource === 'estimate' &&
+    stationBestPlan && stationBestPlan.legBreakdown[i].status !== 'uncovered');
+  const bestSavesMoney = Boolean(bestPlan && bestPlan.savingJpy > 0);
+  // Compare the bundle against each constituent on its own, with its own best
+  // activation window. The saving vs cash alone can hide a marginal second pass.
+  const singleAlternative = isStationsMode && bestPlan?.passes.length === 2
+    ? stationEval.singlePlans
+      .filter(plan => plan.passes.length === 1 && bestPlan.passes.some(pass => pass.id === plan.id))
+      .map(plan => ({ plan, total: plan.totalCostJpy }))
+      .sort((a, b) => a.total - b.total)[0]
+    : undefined;
+  const additionalPass = singleAlternative && bestPlan?.passes.find(pass => pass.id !== singleAlternative.plan.id);
   const savePercent =
-    bestSavesMoney && bestGroupTotals && groupCashTotalJpy > 0
-      ? Math.round((bestGroupTotals.savingJpy / groupCashTotalJpy) * 100)
+    bestSavesMoney && bestPlan && groupCashTotalJpy > 0
+      ? Math.round((bestPlan.savingJpy / groupCashTotalJpy) * 100)
       : 0;
   const bestPlanPerks = bestPlan
     ? getCombinedPlanPerks(bestPlan.passes.map((p) => p.id))
@@ -371,14 +367,13 @@ export function TripSavingsView({
       return;
     }
     setEditingLegId(legId);
-    setFareDraft(String(currentJpy));
+    setFareDraft(stationLegs.some(l => l.id === legId && needsFare(l)) ? '' : String(currentJpy));
   };
 
+  const validFare = /^\d+$/.test(fareDraft) && Number(fareDraft) <= 500000;
   const commitLegFareDraft = (legId: string) => {
-    const parsed = Number(fareDraft.replace(/[^\d]/g, ''));
-    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 500000) {
-      onSetLegFareOverride(legId, Math.round(parsed));
-    }
+    if (!validFare) return;
+    onSetLegFareOverride(legId, Number(fareDraft));
     setEditingLegId(null);
   };
 
@@ -391,18 +386,18 @@ export function TripSavingsView({
     >
       {isStationsMode && stationLegs.length > 0 && (
         <button type="button" aria-label="查看比价明细" onClick={() => document.getElementById('trip-verdict')?.scrollIntoView({ behavior: 'smooth' })}
-          className="sticky top-[60px] z-20 flex w-full items-center justify-between gap-3 rounded-2xl bg-[#1B365D] px-4 py-3 text-left text-white shadow-lg transition hover:bg-[#244774] lg:hidden">
+          className="sticky top-[calc(var(--header-height,57px)+3px)] z-20 flex w-full items-center justify-between gap-3 rounded-2xl bg-[#1B365D] px-4 py-3 text-left text-white shadow-lg transition hover:bg-[#244774] lg:hidden">
           <span className="min-w-0">
             <span className="block truncate text-xs text-white/80">{tripStops.map(stop => shortName(STATION_BY_ID[stop.stationId])).join(' → ')}</span>
             {bestSavesMoney && bestPlan && <span className="mt-1 block truncate text-xs font-medium">
               {bestPlan.passes.map(pass => pass.name).join(' + ')}
             </span>}
             <span className="mt-1 block text-sm font-bold">
-              {bestSavesMoney && bestGroupTotals ? '用券 ' + fmt(bestGroupTotals.totalCostJpy) + ' · 单买 ' + fmt(groupCashTotalJpy) : '建议单买 · ' + fmt(groupCashTotalJpy)}
+              {pendingFares ? pendingFares + ' 段待补价 · 已知 ' + fmt(groupCashTotalJpy) : bestSavesMoney && bestPlan ? '用券 ' + fmt(bestPlan.totalCostJpy) + ' · 单买 ' + fmt(groupCashTotalJpy) : '建议单买 · ' + fmt(groupCashTotalJpy)}
             </span>
           </span>
           <span className="shrink-0 text-right text-xs">
-            {bestSavesMoney && bestGroupTotals && <strong className="block text-emerald-200">预计省 {fmt(bestGroupTotals.savingJpy)}</strong>}
+            {bestSavesMoney && bestPlan && <strong className="block text-emerald-200">预计省 {fmt(bestPlan.savingJpy)}</strong>}
             {estimatedLegCount > 0 && <span className="block text-amber-200">含里程估价</span>}
             查看明细 ↓
           </span>
@@ -463,7 +458,7 @@ export function TripSavingsView({
               <button
                 type="button"
                 disabled={adults <= 1}
-                onClick={() => setAdults((n) => Math.max(1, n - 1))}
+                onClick={() => onTravelersChange({ ...travelers, adults: adults - 1 })}
                 aria-label="减少成人"
                 className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
               >
@@ -475,7 +470,7 @@ export function TripSavingsView({
               <button
                 type="button"
                 disabled={adults >= 8}
-                onClick={() => setAdults((n) => Math.min(8, n + 1))}
+                onClick={() => onTravelersChange({ ...travelers, adults: adults + 1 })}
                 aria-label="增加成人"
                 className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
               >
@@ -487,7 +482,7 @@ export function TripSavingsView({
               <button
                 type="button"
                 disabled={children <= 0}
-                onClick={() => setChildren((n) => Math.max(0, n - 1))}
+                onClick={() => onTravelersChange({ ...travelers, children: children - 1 })}
                 aria-label="减少儿童"
                 className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
               >
@@ -499,7 +494,7 @@ export function TripSavingsView({
               <button
                 type="button"
                 disabled={children >= 6}
-                onClick={() => setChildren((n) => Math.min(6, n + 1))}
+                onClick={() => onTravelersChange({ ...travelers, children: children + 1 })}
                 aria-label="增加儿童"
                 className="rounded p-0.5 text-[#57534E] hover:bg-[#EDEAE4] disabled:opacity-30"
               >
@@ -509,10 +504,7 @@ export function TripSavingsView({
             {!isSingleAdult && (
               <button
                 type="button"
-                onClick={() => {
-                  setAdults(1);
-                  setChildren(0);
-                }}
+                onClick={() => onTravelersChange(SOLO)}
                 className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#C9402C] ring-1 ring-inset ring-rose-200 hover:bg-rose-50"
               >
                 重置1人
@@ -544,8 +536,8 @@ export function TripSavingsView({
                 type="button"
                 onClick={() =>
                   onShareTrip(
-                    stationEval.bestPlan && stationEval.bestPlan.savingJpy > 0
-                      ? stationEval.bestPlan.passes.map((p) => p.id)
+                    bestPlan && bestSavesMoney
+                      ? bestPlan.passes.map((p) => p.id)
                       : []
                   )
                 }
@@ -584,6 +576,15 @@ export function TripSavingsView({
         <div className="min-w-0 space-y-4 lg:col-span-7">
           {isStationsMode ? (
             <>
+              {missingLeg && <section role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <strong>{missingLeg.fromName} → {missingLeg.toName} 暂无票价</strong>
+                <p className="mt-1 text-xs leading-relaxed">有 {pendingFares} 段交通需自行安排。补齐后再比较全程费用，已另行支付可填 0。车程不含自理段。</p>
+                <button type="button" onClick={() => {
+                  setEditingLegId(missingLeg.id);
+                  setFareDraft('');
+                  requestAnimationFrame(() => document.getElementById('leg-fare-input')?.focus());
+                }} className="mt-2 rounded-lg bg-[#1B365D] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#264c81]">补填成人票价</button>
+              </section>}
               {/* Station Search & Append Picker */}
               <section className="rounded-2xl border border-[#E7E5E0] bg-white p-5 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.05)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -593,22 +594,30 @@ export function TripSavingsView({
                       {lastStop ? '下一站去哪里？' : '从哪里出发？'}
                     </h2>
                     <p className="mt-0.5 text-xs text-[#78716C]">
-                      {lastStop ? '第 ' + lastStop.day + ' 天 · 从' + shortName(STATION_BY_ID[lastStop.stationId]) + '出发' : '搜索车站或景点，按出行顺序加站。'}
+                      {lastStop ? <>从{shortName(STATION_BY_ID[lastStop.stationId])}出发 · <select
+                        value={dayToAdd} aria-label="下一站出发日" onChange={e => setAppendDay(Number(e.target.value))}
+                        className="rounded-md bg-[#1B365D]/[0.07] px-2 py-1 text-xs font-semibold text-[#1B365D] transition hover:bg-[#1B365D]/15">
+                        {Array.from({ length: 22 - lastStop.day }, (_, i) => i + lastStop.day).map(d =>
+                          <option key={d} value={d}>第 {d} 天{d > tripDays ? ' · 延长行程' : ''}</option>)}
+                      </select></> : '搜索车站或景点，按出行顺序加站。'}
                     </p>
                   </div>
-                  {tripStops.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActivePresetId('');
-                        onClearTripStops();
-                      }}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[#78716C] transition hover:bg-rose-50 hover:text-[#C9402C]"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      清空站点
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button type="button" onClick={openImport}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#1B365D]/[0.07] px-3 py-2 text-xs font-semibold text-[#1B365D] transition hover:bg-[#1B365D]/15">
+                      <ClipboardList size={14}/>粘贴行程
                     </button>
-                  )}
+                    {onUndoTrip && <button type="button" onClick={() => { clearSelection(); onUndoTrip(); }}
+                      className="inline-flex items-center gap-1 rounded-full px-2 py-2 text-xs font-semibold text-[#1B365D] transition hover:bg-stone-100">
+                      <Undo2 size={14}/>撤销
+                    </button>}
+                    {tripStops.length > 0 && (
+                      <button type="button" onClick={() => { clearSelection(); onClearTripStops(); }}
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-2 text-xs font-semibold text-[#78716C] transition hover:bg-rose-50 hover:text-[#C9402C]">
+                        <RotateCcw size={13}/>清空站点
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="relative mt-3">
@@ -617,13 +626,15 @@ export function TripSavingsView({
                     <input
                       type="text"
                       value={stopQuery}
+                      onPaste={e => preserveTripRows(e, setStopQuery)}
                       onChange={(e) => setStopQuery(e.target.value)}
                       onKeyDown={event => {
                         if (event.nativeEvent.isComposing) return;
                         if (event.key === 'Escape') setStopQuery('');
                         if (event.key === 'Enter') {
                           event.preventDefault();
-                          if (preview) openPreview(preview);
+                          if (bulkInput) openImport();
+                          else if (preview) openPreview(preview);
                           else if (matchedStations.length) addStation(matchedStations[0].id);
                         }
                       }}
@@ -641,12 +652,16 @@ export function TripSavingsView({
                     )}
                   </div>
 
-                  {preview && (
+                  {bulkInput && <button type="button" onClick={openImport}
+                    className="mt-2 w-full rounded-xl bg-[#1B365D]/5 px-3 py-3 text-left text-sm font-bold text-[#1B365D] transition hover:bg-[#1B365D]/10">
+                    按天导入这段行程 →
+                  </button>}
+                  {!bulkInput && preview && (
                     <button type="button" className="mt-2 w-full rounded-xl bg-[#1B365D]/5 px-3 py-3 text-left text-sm font-bold text-[#1B365D] transition hover:bg-[#1B365D]/10" onClick={() => openPreview(preview)}>
                       查看比价 · {shortName(preview.from)} {preview.roundTrip ? '↔' : '→'} {shortName(preview.to)}
                     </button>
                   )}
-                  {stopQuery.trim() && !preview && !matchedStations.length && (
+                  {stopQuery.trim() && !bulkInput && !preview && !matchedStations.length && (
                     <p className="mt-2 text-xs text-stone-500">没有匹配的站点，请尝试附近车站或分别输入两地。</p>
                   )}
                   {!stopQuery && tripStops.length >= 2 && firstStop.stationId !== lastStop?.stationId && (
@@ -654,7 +669,7 @@ export function TripSavingsView({
                       ↩ 添加返程至{shortName(STATION_BY_ID[firstStop.stationId])}
                     </button>
                   )}
-                  {matchedStations.length > 0 && (
+                  {!bulkInput && matchedStations.length > 0 && (
                     <div className="mt-2 grid grid-cols-1 gap-1.5 rounded-xl border border-[#E7E5E0] bg-white p-2 shadow-md sm:grid-cols-2">
                       {matchedStations.map((st) => (
                         <button
@@ -702,7 +717,7 @@ export function TripSavingsView({
                     参考行程
                     <span className="ml-auto font-medium">{showPresets ? '收起 ↑' : '全部 ' + MAP_STOP_PRESETS.length + ' 条 ↓'}</span>
                   </button>
-                  {showPresets && tripStops.length > 0 && <p className="mt-2 text-xs text-amber-800">选用模板会替换当前行程，请先保存草稿。</p>}
+                  {showPresets && tripStops.length > 0 && <p className="mt-2 text-xs text-amber-800">套用模板将替换当前行程，本次打开期间可撤销。</p>}
                   <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {(showPresets ? MAP_STOP_PRESETS : tripStops.length ? [] : MAP_STOP_PRESETS.slice(0, 3)).map((preset) => {
                       const active = activePresetId === preset.id;
@@ -711,7 +726,7 @@ export function TripSavingsView({
                           key={preset.id}
                           type="button"
                           onClick={() => {
-                            setShowPresets(false);
+                            clearSelection();
                             setActivePresetId(preset.id);
                             onSetTripStops(preset.stops, preset.tripDays);
                           }}
@@ -737,98 +752,29 @@ export function TripSavingsView({
                   </div>
                 </div>
 
-                {/* Local Saved Trip Drafts Vault (Save & switch multiple plans without losing edits) */}
-                <details className="mt-3 border-t border-stone-100 pt-3">
-                  <summary className="text-xs font-semibold text-stone-600 transition hover:text-[#1B365D]">行程草稿（{savedDrafts.length}）{tripStops.length > 0 ? ' · 保存或切换' : ''}</summary>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#57534E]">
-                      <FolderHeart className="h-3.5 w-3.5 text-[#1B365D]" />
-                      本地行程草稿箱（可保存多套备选方案随时切换）
-                    </span>
-                    {tripStops.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onSaveDraft()}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#1B365D]/10 px-2.5 py-1 text-[11px] font-bold text-[#1B365D] transition hover:bg-[#1B365D] hover:text-white"
-                      >
-                        <Save className="h-3 w-3" />
-                        存为草稿方案
-                      </button>
-                    )}
-                  </div>
-                  {savedDrafts.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {savedDrafts.map((draft) => (
-                        <div
-                          key={draft.id}
-                          className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] pl-3 pr-1.5 py-1 text-[11px] font-semibold text-[#1C1917] transition hover:border-[#1B365D]/40 hover:bg-white"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActivePresetId('');
-                              onLoadDraft(draft);
-                            }}
-                            className="inline-flex items-center gap-1.5 text-left hover:text-[#1B365D]"
-                          >
-                            <span>{draft.name}</span>
-                            <span className="font-mono text-[10px] text-[#78716C]">
-                              {draft.stops.length}站/{draft.tripDays}日
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteDraft(draft.id)}
-                            aria-label={`删除草稿 ${draft.name}`}
-                            className="rounded-full p-0.5 text-[#A8A29E] transition hover:bg-rose-50 hover:text-[#C9402C]"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-1 text-[11px] text-[#A8A29E]">
-                      暂无草稿。点击「存为草稿方案」即可将当前路线留底，切换其他模板也不怕覆盖。
-                    </p>
-                  )}
-                </details>
+                <TripDrafts drafts={savedDrafts} fmt={fmt} canSave={tripStops.length > 0}
+                  onSave={onSaveDraft} onDelete={onDeleteDraft}
+                  onLoad={draft => { clearSelection(); onLoadDraft(draft); }}/>
 
                 {/* Trip Days Selector */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1EFEA] pt-3.5">
                   <span className="text-xs font-semibold text-[#57534E]">
                     行程天数
                   </span>
-                  <div className="inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
-                    {DAY_OPTIONS.map((d) => {
-                      const active = tripDays === d;
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          disabled={tripStops.some(stop => stop.day > d)}
-                          onClick={() => onSetTripDays(d)}
-                          className={`relative rounded-full px-2 py-1 text-xs font-semibold transition-colors ${
-                            active
-                              ? 'text-white'
-                              : 'text-[#78716C] hover:text-[#1C1917]'
-                          }`}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="station-days-pill"
-                              transition={{
-                                type: 'spring',
-                                stiffness: 460,
-                                damping: 34,
-                              }}
-                              className="absolute inset-0 rounded-full bg-[#1B365D]"
-                            />
-                          )}
-                          <span className="relative z-10">{d}日</span>
-                        </button>
-                      );
-                    })}
+                  <div className="inline-flex items-center gap-0.5 rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
+                    {QUICK_DAYS.map(d => (
+                      <button key={d} type="button" disabled={tripStops.some(stop => stop.day > d)}
+                        aria-pressed={tripDays === d} onClick={() => onSetTripDays(d)}
+                        className={'rounded-full px-2 py-1.5 text-xs font-semibold transition disabled:opacity-35 ' +
+                          (tripDays === d ? 'bg-[#1B365D] text-white' : 'text-stone-600 hover:bg-stone-200')}>
+                        {d}日
+                      </button>
+                    ))}
+                    <select aria-label="选择行程天数" value={QUICK_DAYS.includes(tripDays) ? '' : tripDays} onChange={e => onSetTripDays(Number(e.target.value))}
+                      className="rounded-full bg-white px-2 py-1.5 text-xs font-semibold text-[#1B365D] shadow-sm transition hover:bg-stone-100">
+                      <option value="" disabled>更多</option>
+                      {Array.from({ length: 21 }, (_, i) => i + 1).map(d => <option key={d} disabled={tripStops.some(stop => stop.day > d)} value={d}>{d} 天</option>)}
+                    </select>
                   </div>
                 </div>
               </section>
@@ -865,9 +811,9 @@ export function TripSavingsView({
                       </span>
                     )}
                     <span className="text-xs font-semibold text-[#57534E]">
-                      单买估算：
+                      {pendingFares ? '已知费用' : isSingleAdult ? '单买估算' : '同行单买合计'}
                       <strong className="ml-1 text-sm font-extrabold text-[#1C1917]">
-                        {fmt(stationEval.cashTotalJpy)}
+                        {fmt(groupCashTotalJpy)}
                       </strong>
                     </span>
                   </div>
@@ -888,7 +834,7 @@ export function TripSavingsView({
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {stationEval.dailyPace.map((dp) => {
                         const isDayFocused = focusedDay === dp.day;
-                        const dayCost = scaleCashJpy(dp.totalCashJpy);
+                        const dayCost = dp.totalCashJpy;
                         const toneClass =
                           dp.paceLevel === 'overload'
                             ? 'border-[#C9402C]/40 bg-rose-50 text-[#C9402C]'
@@ -947,16 +893,12 @@ export function TripSavingsView({
                               每日交通费占比（点击色块可聚焦当日）
                             </span>
                             <span className="font-mono">
-                              合计 {fmt(scaleCashJpy(stationEval.cashTotalJpy))}
+                              合计 {fmt(groupCashTotalJpy)}
                             </span>
                           </div>
                           <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#EAE6DE]">
                             {stationEval.dailyPace.map((dp, i) => {
-                              const share =
-                                stationEval.cashTotalJpy > 0
-                                  ? (dp.totalCashJpy / stationEval.cashTotalJpy) *
-                                    100
-                                  : 0;
+                              const share = dayShare(dp.totalCashJpy);
                               if (share <= 0) return null;
                               const barColors = [
                                 'bg-[#1B365D]',
@@ -980,7 +922,7 @@ export function TripSavingsView({
                                     )
                                   }
                                   style={{ width: `${Math.max(4, share)}%` }}
-                                  title={`第 ${dp.day} 天：${fmt(scaleCashJpy(dp.totalCashJpy))}（占 ${Math.round(share)}%）`}
+                                  title={`第 ${dp.day} 天：${fmt(dp.totalCashJpy)}（占 ${Math.round(share)}%）`}
                                   aria-label={`聚焦第 ${dp.day} 天，占比 ${Math.round(share)}%`}
                                   className={`h-full transition-opacity ${colorClass} ${
                                     focusedDay !== null && !isFocused
@@ -993,14 +935,7 @@ export function TripSavingsView({
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-[#78716C]">
                             {stationEval.dailyPace.map((dp, i) => {
-                              const share =
-                                stationEval.cashTotalJpy > 0
-                                  ? Math.round(
-                                      (dp.totalCashJpy /
-                                        stationEval.cashTotalJpy) *
-                                        100
-                                    )
-                                  : 0;
+                              const share = Math.round(dayShare(dp.totalCashJpy));
                               const dotColors = [
                                 'bg-[#1B365D]',
                                 'bg-[#2C5F8A]',
@@ -1071,8 +1006,8 @@ export function TripSavingsView({
                       if (!st) return null;
                       const leg = stationLegs[idx];
                       const breakdown =
-                        stationEval.bestPlan && stationEval.bestPlan.savingJpy > 0
-                          ? stationEval.bestPlan.legBreakdown[idx]
+                        stationBestPlan && bestSavesMoney
+                          ? stationBestPlan.legBreakdown[idx]
                           : undefined;
 
                       const isDimmedByDay =
@@ -1104,6 +1039,7 @@ export function TripSavingsView({
                                   setActivePresetId('');
                                   onUpdateTripStopDay(idx, Number(e.target.value));
                                 }}
+                                title="调整日期时会同步相邻站点，保持行程顺序"
                                 aria-label={`调整第 ${idx + 1} 站天数`}
                                 className="shrink-0 rounded-md bg-[#1B365D]/10 px-2 py-1 font-mono text-[11px] font-bold text-[#1B365D] focus:outline-none"
                               >
@@ -1197,19 +1133,26 @@ export function TripSavingsView({
                                     <strong className="text-[#1B365D]">
                                       {leg.modeLabel}
                                     </strong>{' '}
-                                    · 约 {formatDurationZh(leg.durationMinutes)}（
-                                    {leg.distanceKm} km）· {leg.isCustomFare ? '手动价格' : leg.fareSource === 'estimate' ? '里程估价' : leg.fareSource === 'official' ? '官方参考' : '单买参考'}{' '}
-                                    <strong
-                                      className={
-                                        leg.isCustomFare
-                                          ? 'text-amber-800'
-                                          : 'text-[#1C1917]'
-                                      }
-                                    >
-                                      {fmt(leg.oneWayJpy)}
-                                    </strong>
-                                    {leg.sourceUrl && <a href={leg.sourceUrl} target="_blank" rel="noreferrer" className="ml-1 underline hover:text-[#C9402C]">票价来源</a>}
-                                    {leg.isCustomFare && (
+                                    {leg.routeSteps.length > 0 && <>· 约 {formatDurationZh(leg.durationMinutes)}（{leg.distanceKm} km）</>}
+                                    {needsFare(leg) ? <strong className="text-amber-800">费用待补充</strong> : <>
+                                      · {leg.isCustomFare ? '手动价格' : leg.fareSource === 'estimate' ? '里程估价' : leg.fareSource === 'official' ? '官方参考' : '单买参考'}{' '}
+                                      <strong
+                                        className={
+                                          leg.isCustomFare
+                                            ? 'text-amber-800'
+                                            : 'text-[#1C1917]'
+                                        }
+                                      >
+                                        {!isSingleAdult && '成人 '}{fmt(leg.oneWayJpy)}
+                                      </strong>
+                                      {children > 0 && (
+                                        <span>儿童{leg.isCustomFare || leg.childOneWayJpy === undefined ? '约' : ''} {fmt(childFare(leg))}</span>
+                                      )}
+                                      {!isSingleAdult && <strong> · 合计 {fmt(groupLegFare(leg, travelers))}</strong>}
+                                    </>}
+                                    {leg.sourceUrl && <a href={leg.sourceUrl} target="_blank" rel="noreferrer" className="ml-1 underline hover:text-[#C9402C]">{leg.fareSource === 'reference' ? 'Yahoo! 路线参考' : '运营商票价'} · {leg.fareCheckedAt}</a>}
+                                    {leg.fareNote && <span className="w-full leading-relaxed text-stone-600">{leg.fareNote}</span>}
+                                    {leg.isCustomFare && leg.fareSource !== 'missing' && (
                                       <span className="ml-1 text-[10px] text-[#A8A29E] line-through">
                                         {fmt(leg.estimatedOneWayJpy)}
                                       </span>
@@ -1227,7 +1170,7 @@ export function TripSavingsView({
                                     }`}
                                   >
                                     <SlidersHorizontal className="h-2.5 w-2.5" />
-                                    {leg.isCustomFare ? '已微调' : '微调票价'}
+                                    {needsFare(leg) ? '补填票价' : leg.isCustomFare ? '已微调' : '微调票价'}
                                   </button>
                                 </div>
                                 {breakdown && (
@@ -1241,7 +1184,7 @@ export function TripSavingsView({
                                     }`}
                                   >
                                     {breakdown.status === 'included'
-                                      ? `全包（${breakdown.coveredByPassName}）`
+                                      ? breakdown.cashJpy > 0 ? `成人已覆盖，儿童另购 ${fmt(breakdown.cashJpy)}` : `全包（${breakdown.coveredByPassName}）`
                                       : breakdown.status === 'surcharge'
                                         ? `补特急券 ${fmt(breakdown.surchargeJpy)}`
                                         : '需单买车票'}
@@ -1254,7 +1197,7 @@ export function TripSavingsView({
                                 <div className="mt-1.5 rounded-xl border border-[#1B365D]/20 bg-[#FAF9F6] p-2.5 text-[11px] shadow-xs">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <label className="font-semibold text-[#44403C]">
-                                      本段实付单程（JPY）：
+                                      成人单程票价（JPY）
                                     </label>
                                     <div className="flex items-center gap-1">
                                       <span className="font-mono font-bold text-[#78716C]">
@@ -1264,7 +1207,12 @@ export function TripSavingsView({
                                         type="number"
                                         min={0}
                                         max={500000}
-                                        step={100}
+                                        step={1}
+                                        inputMode="numeric"
+                                        className="w-24 scroll-mt-48 rounded-lg border border-[#D6D3CD] bg-white px-2 py-1 font-mono text-xs font-bold text-[#1C1917] focus:border-[#1B365D] focus:outline-none"
+                                        id="leg-fare-input"
+                                        aria-label="本段实付单程（JPY）"
+                                        aria-invalid={!validFare}
                                         value={fareDraft}
                                         onChange={(e) =>
                                           setFareDraft(e.target.value)
@@ -1276,10 +1224,10 @@ export function TripSavingsView({
                                             setEditingLegId(null);
                                           }
                                         }}
-                                        className="w-24 rounded-lg border border-[#D6D3CD] bg-white px-2 py-1 font-mono text-xs font-bold text-[#1C1917] focus:border-[#1B365D] focus:outline-none"
                                       />
                                       <button
                                         type="button"
+                                        disabled={!validFare}
                                         onClick={() =>
                                           commitLegFareDraft(leg.id)
                                         }
@@ -1297,43 +1245,46 @@ export function TripSavingsView({
                                       </button>
                                     </div>
                                   </div>
+                                  {!!fareDraft && !validFare && <p role="alert" className="mt-2 text-[#AD3322]">请填写 0 至 500,000 之间的整数日元金额。</p>}
                                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        onSetLegFareOverride(
-                                          leg.id,
-                                          leg.estimatedOneWayJpy + 1500
-                                        );
-                                        setEditingLegId(null);
-                                      }}
-                                      className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
-                                    >
-                                      +¥1,500 特急/指定席
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        onSetLegFareOverride(
-                                          leg.id,
-                                          leg.estimatedOneWayJpy + 3000
-                                        );
-                                        setEditingLegId(null);
-                                      }}
-                                      className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
-                                    >
-                                      +¥3,000 绿色车厢
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        onSetLegFareOverride(leg.id, 1500);
-                                        setEditingLegId(null);
-                                      }}
-                                      className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
-                                    >
-                                      改高速巴士 ¥1,500
-                                    </button>
+                                    {leg.fareSource !== 'missing' && <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onSetLegFareOverride(
+                                            leg.id,
+                                            leg.estimatedOneWayJpy + 1500
+                                          );
+                                          setEditingLegId(null);
+                                        }}
+                                        className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                                      >
+                                        +¥1,500 特急/指定席
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onSetLegFareOverride(
+                                            leg.id,
+                                            leg.estimatedOneWayJpy + 3000
+                                          );
+                                          setEditingLegId(null);
+                                        }}
+                                        className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                                      >
+                                        +¥3,000 绿色车厢
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onSetLegFareOverride(leg.id, 1500);
+                                          setEditingLegId(null);
+                                        }}
+                                        className="rounded-full border border-[#E7E5E0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#44403C] transition hover:border-[#1B365D] hover:text-[#1B365D]"
+                                      >
+                                        改高速巴士 ¥1,500
+                                      </button>
+                                    </>}
                                     {leg.isCustomFare && (
                                       <button
                                         type="button"
@@ -1343,7 +1294,7 @@ export function TripSavingsView({
                                         }}
                                         className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-[#C9402C] transition hover:bg-rose-100"
                                       >
-                                        恢复原估 {fmt(leg.estimatedOneWayJpy)}
+                                        {leg.fareSource === 'missing' ? '撤回补价' : '恢复原估 ' + fmt(leg.estimatedOneWayJpy)}
                                       </button>
                                     )}
                                   </div>
@@ -1369,7 +1320,7 @@ export function TripSavingsView({
                       一键载入经典日本行程模板
                     </h2>
                     <p className="mt-0.5 text-xs text-[#78716C]">
-                      按 1 位成人单价实时估算，也可在下方自由增减你的路线
+                      按{travelersLabel(travelers)}实时估算，也可在下方自由增减你的路线
                     </p>
                   </div>
                   {selectedLegs.length > 0 && (
@@ -1485,7 +1436,7 @@ export function TripSavingsView({
                     <span className="text-xs font-semibold text-[#57534E]">
                       单买合计：
                       <strong className="ml-1 text-sm font-extrabold text-[#1C1917]">
-                        {fmt(classicEval.cashTotalJpy)}
+                        {fmt(groupCashTotalJpy)}
                       </strong>
                     </span>
                   </div>
@@ -1501,7 +1452,7 @@ export function TripSavingsView({
                       {selectedLegs.map((sel) => {
                         const leg = LEG_BY_ID[sel.legId];
                         if (!leg) return null;
-                        const subtotal = leg.oneWayJpy * sel.count;
+                        const subtotal = classicRideFare(leg, travelers) * sel.count;
                         return (
                           <motion.div
                             key={sel.legId}
@@ -1521,7 +1472,7 @@ export function TripSavingsView({
                                 </span>
                               </div>
                               <div className="mt-0.5 text-[11px] text-[#78716C]">
-                                单次 {fmt(leg.oneWayJpy)} × {sel.count}
+                                单次 {fmt(classicRideFare(leg, travelers))} × {sel.count}
                                 {leg.supportsRoundTrip
                                   ? sel.count === 1
                                     ? '（单程）'
@@ -1621,7 +1572,7 @@ export function TripSavingsView({
                             {leg.label}
                           </div>
                           <div className="mt-0.5 text-[11px] text-[#78716C]">
-                            {leg.modeLabel} · 单次约 {fmt(leg.oneWayJpy)}
+                            {leg.modeLabel} · 单次约 {fmt(classicRideFare(leg, travelers))}
                           </div>
                         </div>
                         <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white px-2 py-1 text-[11px] font-bold text-[#1B365D] ring-1 ring-inset ring-[#E7E5E0]">
@@ -1658,18 +1609,25 @@ export function TripSavingsView({
               {isStationsMode && stationLegs.length > 0 && (
                 <p className="mt-2 text-xs leading-relaxed text-white/80">
                   {estimatedLegCount > 0 && '含 ' + estimatedLegCount + ' 段里程估价，可在行程里修改。'}
-                  {usesEstimatedFare && bestSavesMoney && bestGroupTotals &&
-                    <span className="block text-amber-200">若用券覆盖的路段实际单买合计比估价低 {fmt(bestGroupTotals.savingJpy)}，两种方案就会持平。</span>}
+                  {referenceCount > 0 && `含 ${referenceCount} 段参考价，实际票价随班次和席别变化。`}
+                  {usesEstimatedFare && bestSavesMoney && bestPlan && (
+                    <span className="block text-amber-200">若用券覆盖段的单买合计下调 {fmt(bestPlan.savingJpy)}，用券和单买就会持平。</span>
+                  )}
                   按出行日估算，小时券以首次启用时间为准。请核对席别和乘车资格。
                 </p>
               )}
-              {activeLegCount === 0 ? (
+              {children > 0 && activeLegCount > 0 && (
+                <p className="mt-2 text-xs text-white/80">儿童优先按公布票价计算，缺少儿童价或手动改价时按成人半价估算。</p>
+              )}
+              {pendingFares ? (
+                <p className="mt-3 text-sm font-semibold text-amber-200">已知费用 {fmt(groupCashTotalJpy)}，请先补齐 {pendingFares} 段自理交通的票价。</p>
+              ) : activeLegCount === 0 ? (
                 <div className="mt-3 text-sm text-white/80">
                   {isStationsMode
                     ? '添加至少两个地点，即可比较单买、通票和组合方案。'
                     : '添加路线即可查看比价。'}
                 </div>
-              ) : bestSavesMoney && bestPlan && bestGroupTotals ? (
+              ) : bestSavesMoney && bestPlan ? (
                 <div className="mt-3">
                   <div className="text-xs text-white/75">推荐方案</div>
                   <div className="mt-1 text-lg font-extrabold leading-snug">
@@ -1695,13 +1653,13 @@ export function TripSavingsView({
                       <div className="text-[11px] text-white/70">
                         {isSingleAdult
                           ? '使用方案总支出（含补票/未覆盖段）'
-                          : `${headcountLabel}方案总支出（儿童按半价/官方儿童价）`}
+                          : `${headcountLabel}方案总支出（含补票和另购车票）`}
                       </div>
                       <div className="text-2xl font-extrabold">
-                        {fmt(bestGroupTotals.totalCostJpy)}
+                        {fmt(bestPlan.totalCostJpy)}
                       </div>
                       <div className="text-[11px] text-white/70">
-                        {fmtSub(bestGroupTotals.totalCostJpy)}
+                        {fmtSub(bestPlan.totalCostJpy)}
                       </div>
                     </div>
                     <div className="text-right">
@@ -1709,10 +1667,21 @@ export function TripSavingsView({
                         对比全单买 {fmt(groupCashTotalJpy)}
                       </div>
                       <div className="text-xl font-extrabold text-emerald-300">
-                        省 {fmt(bestGroupTotals.savingJpy)}
+                        省 {fmt(bestPlan.savingJpy)}
                       </div>
                     </div>
                   </div>
+                  {singleAlternative && additionalPass && (
+                    <p className="mt-2 rounded-xl bg-white/10 px-3 py-2 text-xs leading-relaxed text-white/90">
+                      只买{singleAlternative.plan.passes[0].name}，其余单买共 {fmt(singleAlternative.total)}。
+                      {singleAlternative.total > bestPlan.totalCostJpy
+                        ? <>加购{additionalPass.name.split('（')[0]}后，<strong className="text-emerald-200">再省 {fmt(singleAlternative.total - bestPlan.totalCostJpy)}</strong>。若减少乘车次数，请重新比价。</>
+                        : '按当前人数，单券方案更合适或价格持平。'}
+                    </p>
+                  )}
+                  {children > 0 && bestPlan.passes.some(pass => pass.id === 'okinawa-shuttle-two') && (
+                    <p className="mt-2 text-xs text-white/80">巴士两次券按每位成人独立使用计算，儿童普通票已计入总额。</p>
+                  )}
                   {bestPlanPerks.items.length > 0 && (
                     <div className="mt-2 flex items-start gap-1.5 rounded-xl bg-amber-400/18 px-3 py-2 text-[11px] text-amber-100 ring-1 ring-inset ring-amber-300/30">
                       <Gift className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
@@ -1722,7 +1691,7 @@ export function TripSavingsView({
                         </strong>
                         {bestPlanPerks.items.map((x) => x.badgeText).join('；')}
                         （未计入上方纯交通差额，实玩再多省约{' '}
-                        {fmt(scaleCashJpy(bestPlanPerks.totalBonusJpy))}）
+                        {fmt(partyFare(travelers, bestPlanPerks.totalBonusJpy))}）
                       </div>
                     </div>
                   )}
@@ -1782,11 +1751,11 @@ export function TripSavingsView({
 
             {/* Honest National JR Pass Anti-Ripoff Benchmark (scaled to active headcount) */}
             {activeEval.nationalJrBenchmark && activeLegCount > 0 && (() => {
-              const natScaled = scalePlanForGroup(activeEval.nationalJrBenchmark);
+              const nationalPlan = activeEval.nationalJrBenchmark;
               return (
                 <div className="border-t border-[#F1EFEA] bg-[#FAF9F6] px-5 py-3">
                   <div className="flex items-start gap-2 text-xs">
-                    {natScaled.savingJpy > 0 ? (
+                    {nationalPlan.savingJpy > 0 ? (
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                     ) : (
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#C9402C]" />
@@ -1795,17 +1764,17 @@ export function TripSavingsView({
                       <strong className="font-bold text-[#1C1917]">
                         全国版 JR Pass 对比（{headcountLabel}）：
                       </strong>
-                      {natScaled.savingJpy > 0 ? (
+                      {nationalPlan.savingJpy > 0 ? (
                         <span className="text-emerald-700">
                           买全国 JR Pass 可回本并省{' '}
-                          <strong>{fmt(natScaled.savingJpy)}</strong>
+                          <strong>{fmt(nationalPlan.savingJpy)}</strong>
                           （仍建议对照下方区域通票看是否更省）。
                         </span>
                       ) : (
                         <span className="text-[#C9402C]">
                           本行程买全国版 JR Pass（起步 ¥50,000/成人）将
                           <strong>
-                            多花 {fmt(Math.abs(natScaled.savingJpy))}
+                            多花 {fmt(Math.abs(nationalPlan.savingJpy))}
                           </strong>
                           。
                         </span>
@@ -1899,8 +1868,7 @@ export function TripSavingsView({
               </h3>
               <div className="mt-3 space-y-2.5">
                 {activeEval.plans.map((plan, idx) => {
-                  const gp = scalePlanForGroup(plan);
-                  const isSaving = gp.savingJpy > 0;
+                  const isSaving = plan.savingJpy > 0;
                   const planPerks = getCombinedPlanPerks(
                     plan.passes.map((p) => p.id)
                   );
@@ -1956,23 +1924,23 @@ export function TripSavingsView({
                           }`}
                         >
                           {isSaving
-                            ? `省 ${fmt(gp.savingJpy)}`
-                            : `贵 ${fmt(Math.abs(gp.savingJpy))}`}
+                            ? `省 ${fmt(plan.savingJpy)}`
+                            : `贵 ${fmt(Math.abs(plan.savingJpy))}`}
                         </span>
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#E7E5E0] pt-2 text-[11px] text-[#57534E]">
                         <span>
-                          通票 {fmt(gp.passCostJpy)}
-                          {gp.surchargeJpy > 0
-                            ? ` + 补票 ${fmt(gp.surchargeJpy)}`
+                          通票 {fmt(plan.passCostJpy)}
+                          {plan.surchargeJpy > 0
+                            ? ` + 补票 ${fmt(plan.surchargeJpy)}`
                             : ''}
-                          {gp.uncoveredCashJpy > 0
-                            ? ` + 未覆盖 ${fmt(gp.uncoveredCashJpy)}`
+                          {plan.uncoveredCashJpy > 0
+                            ? ` + 未覆盖 ${fmt(plan.uncoveredCashJpy)}`
                             : ''}{' '}
                           ={' '}
                           <strong className="text-[#1C1917]">
-                            {fmt(gp.totalCostJpy)}
+                            {fmt(plan.totalCostJpy)}
                           </strong>
                         </span>
 
@@ -2043,7 +2011,7 @@ export function TripSavingsView({
                 多方案并排对比（全程单买 vs 已选 {comparedPlans.length} 套候选方案）
               </h3>
               <p className="mt-0.5 text-xs text-[#78716C]">
-                在右侧「候选通票榜单」点击「并排对比」可自由替换对比列（最多同时对比 3 套方案，全部按 1 位成人实付核算）
+                在右侧「候选通票榜单」点击「并排对比」可自由替换对比列（最多同时对比 3 套方案，按{travelersLabel(travelers)}核算）
               </p>
             </div>
             {isStationsMode && stationLegs.length > 0 && (
@@ -2130,11 +2098,10 @@ export function TripSavingsView({
                     </div>
                   </td>
                   {comparedPlans.map((plan) => {
-                    const gp = scalePlanForGroup(plan);
                     const isBest =
                       bestPlan &&
                       plan.id === bestPlan.id &&
-                      gp.savingJpy > 0;
+                      plan.savingJpy > 0;
                     return (
                       <td
                         key={plan.id}
@@ -2144,9 +2111,9 @@ export function TripSavingsView({
                             : 'text-[#1C1917]'
                         }`}
                       >
-                        {fmt(gp.totalCostJpy)}
+                        {fmt(plan.totalCostJpy)}
                         <div className="text-[10px] font-normal text-[#78716C]">
-                          {fmtSub(gp.totalCostJpy)}
+                          {fmtSub(plan.totalCostJpy)}
                         </div>
                       </td>
                     );
@@ -2159,12 +2126,11 @@ export function TripSavingsView({
                   </td>
                   <td className="px-3 py-2.5 text-[#78716C]">基准（¥0）</td>
                   {comparedPlans.map((plan) => {
-                    const gp = scalePlanForGroup(plan);
-                    const isSaving = gp.savingJpy > 0;
+                    const isSaving = plan.savingJpy > 0;
                     const pct =
                       groupCashTotalJpy > 0
                         ? Math.round(
-                            (Math.abs(gp.savingJpy) / groupCashTotalJpy) * 100
+                            (Math.abs(plan.savingJpy) / groupCashTotalJpy) * 100
                           )
                         : 0;
                     return (
@@ -2177,8 +2143,8 @@ export function TripSavingsView({
                           }`}
                         >
                           {isSaving
-                            ? `立省 ${fmt(gp.savingJpy)}（-${pct}%）`
-                            : `倒贵 ${fmt(Math.abs(gp.savingJpy))}`}
+                            ? `立省 ${fmt(plan.savingJpy)}（-${pct}%）`
+                            : `倒贵 ${fmt(Math.abs(plan.savingJpy))}`}
                         </span>
                       </td>
                     );
@@ -2228,20 +2194,19 @@ export function TripSavingsView({
                     全部 {activeLegCount} 段按实单买
                   </td>
                   {comparedPlans.map((plan) => {
-                    const gp = scalePlanForGroup(plan);
                     return (
                       <td
                         key={plan.id}
                         className="px-3 py-2.5 text-[11px] leading-relaxed text-[#57534E]"
                       >
-                        <div>通票面值：{fmt(gp.passCostJpy)}</div>
-                        {gp.surchargeJpy > 0 && (
+                        <div>通票面值：{fmt(plan.passCostJpy)}</div>
+                        {plan.surchargeJpy > 0 && (
                           <div className="text-amber-800">
-                            特急补票：{fmt(gp.surchargeJpy)}
+                            特急补票：{fmt(plan.surchargeJpy)}
                           </div>
                         )}
-                        {gp.uncoveredCashJpy > 0 && (
-                          <div>未覆盖段：{fmt(gp.uncoveredCashJpy)}</div>
+                        {plan.uncoveredCashJpy > 0 && (
+                          <div>未覆盖段：{fmt(plan.uncoveredCashJpy)}</div>
                         )}
                       </td>
                     );

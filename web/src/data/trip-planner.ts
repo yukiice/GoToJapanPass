@@ -1,5 +1,8 @@
-import { eligibleVariant, isSingleRide, singleRideVariant } from './ticket-rules';
+import { partyFare, SOLO, type Travelers } from './travelers';
+import { eligibleVariant, isAdultOnly, isSingleRide, singleRideVariant } from './ticket-rules';
 import { ALL_PASSES } from './index';
+import { ROUTE_FARE_REFERENCES } from './route-fare-references';
+import { SOURCED_FARES } from './sourced-fares';
 import type { PassItem, RegionId } from '../types/pass';
 
 export interface LegPassCoverage {
@@ -232,7 +235,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'chubu',
     label: '名古屋 ↔ 高山 ↔ 白川乡 ↔ 金泽（铁道/高速巴士）',
     modeLabel: '特急+白川乡巴士',
-    oneWayJpy: 13200,
+    oneWayJpy: 6140 + SOURCED_FARES['shirakawago|takayama'].jpy + SOURCED_FARES['kanazawa|shirakawago'].jpy,
     supportsRoundTrip: false,
     coveredBy: [
       { passId: 'jrc-takayama-hokuriku' },
@@ -254,7 +257,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'kansai',
     label: '关西机场 ↔ 京都（HARUKA 特急）',
     modeLabel: '机场特快',
-    oneWayJpy: 3430,
+    oneWayJpy: ROUTE_FARE_REFERENCES['kix|kyoto'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -440,9 +443,9 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'hakata-yufuin',
     region: 'kyushu',
-    label: '博多 ↔ 由布院 / 别府（由布院之森特急）',
+    label: '博多 ↔ 由布院（由布院之森特急）',
     modeLabel: 'JR 特急',
-    oneWayJpy: 5690,
+    oneWayJpy: SOURCED_FARES['hakata|yufuin'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -454,9 +457,9 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
   {
     id: 'hakata-kumamoto-aso',
     region: 'kyushu',
-    label: '博多 ↔ 熊本 / 阿苏（九州新干线 + 特急）',
-    modeLabel: '新干线+特急',
-    oneWayJpy: 5630,
+    label: '博多 ↔ 熊本 ↔ 阿苏（熊本站分段购票）',
+    modeLabel: '九州新干线 + 丰肥本线普通车',
+    oneWayJpy: ROUTE_FARE_REFERENCES['hakata|kumamoto'].jpy + SOURCED_FARES['aso|kumamoto'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -470,7 +473,7 @@ export const TRIP_LEGS_CATALOG: TripLegCatalogItem[] = [
     region: 'kyushu',
     label: '博多 ↔ 长崎（接力特急 + 西九州新干线）',
     modeLabel: '新干线+特急',
-    oneWayJpy: 6050,
+    oneWayJpy: SOURCED_FARES['hakata|nagasaki'].jpy,
     supportsRoundTrip: true,
     coveredBy: [
       { passId: 'jr-pass-national' },
@@ -601,8 +604,10 @@ const PASS_BY_ID: Record<string, PassItem> = Object.fromEntries(
 function pickBestVariantForDays(
   pass: PassItem,
   tripDays: number,
-  selectedLegs: SelectedTripLeg[]
+  selectedLegs: SelectedTripLeg[],
+  travelers: Travelers
 ) {
+  const price = (v: PassItem['variants'][number]) => partyFare(travelers, v.adultJpy, v.childJpy);
   const stops = new Set(selectedLegs.flatMap(l => CLASSIC_LEG_STOP_PAIRS[l.legId] ?? []));
   let pool = pass.variants.filter(v => eligibleVariant(pass, v, stops));
   if (!pool.length) return null;
@@ -618,7 +623,7 @@ function pickBestVariantForDays(
 
   const dated = pool.filter((v) => v.days && v.days > 0);
   if (dated.length === 0) {
-    return pool.reduce((a, b) => (a.adultJpy <= b.adultJpy ? a : b));
+    return pool.reduce((a, b) => (price(a) <= price(b) ? a : b));
   }
   // Quick mode has no travel dates. For daily bundles count purchased days.
   // For return journeys assume outbound and return can span the whole trip.
@@ -626,7 +631,7 @@ function pickBestVariantForDays(
     LEG_BY_ID[legId].supportsRoundTrip ? (count > 1 ? tripDays : 1) : count));
   const covering = dated.filter(v => (v.days ?? 0) >= requiredDays);
   if (covering.length > 0) {
-    return covering.reduce((a, b) => (a.adultJpy <= b.adultJpy ? a : b));
+    return covering.reduce((a, b) => (price(a) <= price(b) ? a : b));
   }
   return null;
 }
@@ -635,7 +640,8 @@ function evaluateCombo(
   passIds: string[],
   selectedLegs: SelectedTripLeg[],
   tripDays: number,
-  cashTotalJpy: number
+  cashTotalJpy: number,
+  travelers: Travelers
 ): EvaluatedPlan | null {
   const passes = passIds
     .map((id) => PASS_BY_ID[id])
@@ -650,13 +656,14 @@ function evaluateCombo(
     const rides = relevant.reduce((sum, l) => sum + l.count, 0);
     const [from, to] = CLASSIC_LEG_STOP_PAIRS[relevant[0]?.legId] ?? [];
     const single = isSingleRide(p);
-    const v = single ? singleRideVariant(p, from, to) : pickBestVariantForDays(p, tripDays, relevant);
+    const v = single ? singleRideVariant(p, from, to) : pickBestVariantForDays(p, tripDays, relevant, travelers);
     if (!v) return null;
     if (p.id === 'keikyu-haneda-subway' && relevant.some(l => l.legId === 'hnd-tokyo' && l.count > 2)) return null;
     if (p.id === 'jr-nex-round-trip' && (rides !== 2 || tripDays > 14)) return null;
     const quantity = single ? rides : 1;
-    passCostJpy += v.adultJpy * quantity;
-    childPassCostJpy += (v.childJpy ?? Math.round(v.adultJpy / 2)) * quantity;
+    const childJpy = isAdultOnly(p.id) ? 0 : v.childJpy ?? Math.round(v.adultJpy / 2);
+    passCostJpy += partyFare(travelers, v.adultJpy, childJpy) * quantity;
+    childPassCostJpy += childJpy * quantity;
     variantLabels.push(p.name + '（' + v.label + '）' + (single ? ' × ' + quantity : ''));
   }
 
@@ -670,10 +677,12 @@ function evaluateCombo(
 
     // Find lowest surcharge among the passes in this combo that cover this leg
     let bestSurcharge: number | null = null;
+    let childSurcharge: number | undefined;
     for (const pid of passIds) {
       const hit = leg.coveredBy.find((c) => c.passId === pid);
       if (hit) {
         const sc = hit.surchargeJpy ?? 0;
+        if (!isAdultOnly(pid)) childSurcharge = Math.min(childSurcharge ?? Infinity, Math.round(sc / 2));
         if (bestSurcharge === null || sc < bestSurcharge) {
           bestSurcharge = sc;
         }
@@ -682,9 +691,12 @@ function evaluateCombo(
 
     if (bestSurcharge !== null) {
       coveredLegCount += 1;
-      surchargeJpy += bestSurcharge * sel.count;
+      surchargeJpy += partyFare(travelers, bestSurcharge, childSurcharge ?? 0) * sel.count;
+      if (childSurcharge === undefined) {
+        uncoveredCashJpy += (classicRideFare(leg, travelers) - travelers.adults * leg.oneWayJpy) * sel.count;
+      }
     } else {
-      uncoveredCashJpy += leg.oneWayJpy * sel.count;
+      uncoveredCashJpy += classicRideFare(leg, travelers) * sel.count;
     }
   }
 
@@ -711,13 +723,20 @@ export interface TripEvaluationResult {
   nationalJrBenchmark: EvaluatedPlan | null;
 }
 
+export function classicRideFare(leg: TripLegCatalogItem, travelers: Travelers): number {
+  const pair = CLASSIC_LEG_STOP_PAIRS[leg.id];
+  const fare = pair?.length === 2 ? SOURCED_FARES[[...pair].sort().join('|')] : undefined;
+  return partyFare(travelers, leg.oneWayJpy, fare?.jpy === leg.oneWayJpy ? fare.childJpy : undefined);
+}
+
 export function evaluateTripSavings(
   selectedLegs: SelectedTripLeg[],
-  tripDays: number
+  tripDays: number,
+  travelers: Travelers = SOLO
 ): TripEvaluationResult {
   const cashTotalJpy = selectedLegs.reduce((sum, sel) => {
     const leg = LEG_BY_ID[sel.legId];
-    return sum + (leg ? leg.oneWayJpy * sel.count : 0);
+    return sum + (leg ? classicRideFare(leg, travelers) * sel.count : 0);
   }, 0);
 
   if (selectedLegs.length === 0 || cashTotalJpy === 0) {
@@ -744,14 +763,13 @@ export function evaluateTripSavings(
 
   // 1. Evaluate every single candidate pass
   for (const pid of candList) {
-    const plan = evaluateCombo([pid], selectedLegs, tripDays, cashTotalJpy);
+    const plan = evaluateCombo([pid], selectedLegs, tripDays, cashTotalJpy, travelers);
     if (plan) evaluated.push(plan);
   }
 
-  // 2. Evaluate complementary 2-pass combos (from top 10 single passes by saving)
+  // 2. Evaluate complementary 2-pass combos
   const topSingles = [...evaluated]
     .sort((a, b) => b.savingJpy - a.savingJpy)
-    .slice(0, 10)
     .map((e) => e.passes[0].id);
 
   for (let i = 0; i < topSingles.length; i++) {
@@ -760,7 +778,8 @@ export function evaluateTripSavings(
         [topSingles[i], topSingles[j]],
         selectedLegs,
         tripDays,
-        cashTotalJpy
+        cashTotalJpy,
+        travelers
       );
       if (!comboPlan) continue;
       // Only keep a 2-pass combo if it actually beats BOTH constituent single passes
@@ -777,7 +796,7 @@ export function evaluateTripSavings(
 
   const sorted = evaluated.sort((a, b) => b.savingJpy - a.savingJpy);
   const nationalJrBenchmark =
-    evaluateCombo(['jr-pass-national'], selectedLegs, tripDays, cashTotalJpy);
+    evaluateCombo(['jr-pass-national'], selectedLegs, tripDays, cashTotalJpy, travelers);
 
   return {
     cashTotalJpy,

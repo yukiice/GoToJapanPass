@@ -176,10 +176,30 @@ const OPERATOR_RULES: Array<{
     badge: { name: '冲绳单轨电车', shortName: 'Yui Rail', group: '私铁', color: '#C9402C' },
   },
   {
-    match: /神户电铁|大阪单轨|和歌山电铁|丹后铁道|智头急行|秩父铁道|上信电铁|青森铁道|仙台机场铁道|会津铁道|函馆市|一畑电车|野岩铁道/,
+    match: /神户电铁|大阪单轨|丹后铁道|智头急行|秩父铁道|上信电铁|青森铁道|仙台机场铁道|会津铁道|函馆市|一畑电车|野岩铁道/,
     badge: { name: '地方私铁/第三部门', shortName: '地方私铁', group: '私铁', color: '#4F46E5' },
   },
+  {
+    match: /伊予铁道/,
+    badge: { name: '伊予铁道', shortName: '伊予铁道', group: '私铁', color: '#C2410C' },
+  },
+  {
+    match: /和歌山电铁/,
+    badge: { name: '和歌山电铁', shortName: '和歌山电铁', group: '私铁', color: '#B45309' },
+  },
+  {
+    match: /爱知高速交通/,
+    badge: { name: '爱知高速交通', shortName: 'Linimo', group: '私铁', color: '#176692' },
+  },
+  {
+    match: /名古屋临海高速铁道/,
+    badge: { name: '名古屋临海高速铁道', shortName: '青波线', group: '私铁', color: '#1565A2' },
+  },
   // Sightseeing Buses / Ropeways / Ferries
+  {
+    match: /濑户内海汽船/,
+    badge: { name: '濑户内海汽船', shortName: '濑户内海汽船', group: '观光交通', color: '#0E7490' },
+  },
   {
     match: /浓飞|北铁|升龙道/,
     badge: { name: '浓飞/北铁巴士', shortName: '浓飞巴士', group: '观光交通', color: '#B45309' },
@@ -211,6 +231,9 @@ const GROUP_PRIORITY: Record<OperatorGroup, number> = {
 
 /** Parse an operator label (which may list 1 or more operators joined by '/') */
 export function parseOperatorBadges(rawOperator: string): OperatorBadge[] {
+  if (['四国汽船', '冲绳机场接驳巴士', '花笠巴士', '富山地方铁道巴士', '加越能巴士', '北陆铁道巴士'].includes(rawOperator)) {
+    return [{ name: rawOperator, shortName: rawOperator, group: '观光交通', color: '#0E7490' }];
+  }
   const found: OperatorBadge[] = [];
   const seen = new Set<string>();
 

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -6,7 +9,25 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
   return {
     base: env.VITE_BASE_PATH || '/',
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), {
+      name: 'gtjp-offline-files',
+      apply: 'build',
+      writeBundle({ dir }) {
+        if (!dir) throw new Error('Missing build output directory')
+        const files = [
+          './icon.svg', './manifest.webmanifest',
+          ...readdirSync(join(dir, 'assets')).sort().map(name => './assets/' + name),
+        ]
+        const worker = join(dir, 'sw.js')
+        const template = readFileSync(worker, 'utf8')
+        const revision = createHash('sha256').update(template)
+        for (const file of ['./index.html', ...files]) {
+          revision.update(file).update(readFileSync(join(dir, file)))
+        }
+        const id = revision.digest('hex').slice(0, 16)
+        writeFileSync(worker, `self.GTJP_RELEASE = "${id}";\nself.GTJP_FILES = ${JSON.stringify(files)};\n` + template)
+      },
+    }],
     optimizeDeps: {
       exclude: ['maplibre-gl'],
     },

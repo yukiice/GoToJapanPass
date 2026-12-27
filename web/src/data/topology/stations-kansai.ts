@@ -4,6 +4,9 @@ import type { MapStation } from '../map-topology';
  * 关西 & 京阪神 + 滋贺 + 奈良 + 和歌山精细车站与景区重点站库（108 站）
  */
 export const STATIONS_KANSAI: MapStation[] = [
+  { id: 'nishikujo', name: '西九条（环球城换乘）', jaName: '西九条', region: 'kansai', coords: [135.46693, 34.68277], tier: 3 },
+  { id: 'hineno', name: '日根野（关西机场线换乘）', jaName: '日根野', region: 'kansai', coords: [135.33129, 34.39073], tier: 3 },
+  { id: 'wadayama', name: '和田山（播但线换乘）', jaName: '和田山', region: 'kansai', coords: [134.85136, 35.3414], tier: 3 },
   // ==================== 京都府 & 滋贺县（44 站） ====================
   { id: 'maizuru', name: '西舞鹤 / 舞鹤（红砖公园）', jaName: '西舞鶴', region: 'kansai', coords: [135.331, 35.442], tier: 3 },
   { id: 'amanohashidate', name: '天桥立（日本三景 / 伞松公园）', jaName: '天橋立', region: 'kansai', coords: [135.182, 35.557], tier: 2, spotType: 'scenic', aliases: ['伊根舟屋', '飞龙观'] },
@@ -54,9 +57,9 @@ export const STATIONS_KANSAI: MapStation[] = [
   { id: 'kyobashi', name: '京桥', jaName: '京橋', region: 'kansai', coords: [135.534, 34.696], tier: 3 },
   { id: 'yodoyabashi', name: '淀屋桥 / 北滨（河畔咖啡街）', jaName: '淀屋橋・北浜', region: 'kansai', coords: [135.501, 34.692], tier: 3 },
   { id: 'osaka-castle', name: '大阪城（天守阁 / 西之丸庭园）', jaName: '大阪城公園・森ノ宮', region: 'kansai', coords: [135.533, 34.682], tier: 2, spotType: 'scenic', aliases: ['大阪城天守阁'] },
-  { id: 'usj', name: '环球城（USJ 环球影城 / 任天堂世界）', jaName: 'ユニバーサルシティ', region: 'kansai', coords: [135.438, 34.668], tier: 2, spotType: 'theme_park', aliases: ['环球影城', 'USJ', '任天堂世界', '哈利波特大阪'] },
+  { id: 'usj', landmark: 'USJ 环球影城', name: '环球城（USJ 环球影城 / 任天堂世界）', jaName: 'ユニバーサルシティ', region: 'kansai', coords: [135.438, 34.668], tier: 2, spotType: 'theme_park', aliases: ['环球影城', 'USJ', '任天堂世界', '哈利波特大阪'] },
   { id: 'yumeshima', name: '梦洲（大阪湾岸新地标）', jaName: '夢洲', region: 'kansai', coords: [135.394, 34.651], tier: 4, spotType: 'scenic', aliases: ['大阪世博'] },
-  { id: 'kaiyukan', name: '大阪港（海游馆 / 天保山摩天轮）', jaName: '大阪港・海遊館', region: 'kansai', coords: [135.429, 34.654], tier: 2, spotType: 'theme_park', aliases: ['海游馆', '天保山摩天轮', '圣玛利亚号'] },
+  { id: 'kaiyukan', landmark: '海游馆', name: '大阪港（海游馆 / 天保山摩天轮）', jaName: '大阪港・海遊館', region: 'kansai', coords: [135.429, 34.654], tier: 2, spotType: 'theme_park', aliases: ['海游馆', '天保山摩天轮', '圣玛利亚号'] },
   { id: 'shinsaibashi', name: '心斋桥（心斋桥筋 / 美国村）', jaName: '心斎橋', region: 'kansai', coords: [135.500, 34.675], tier: 2, spotType: 'scenic', aliases: ['美国村', '橘子街'] },
   { id: 'namba', name: '难波（道顿堀格力高 / 难波八阪神社）', jaName: '難波・道頓堀', region: 'kansai', coords: [135.500, 34.666], tier: 1, spotType: 'scenic', aliases: ['大阪难波', '道顿堀', '格力高', '难波八阪神社'] },
   { id: 'nipponbashi-kuromon', name: '日本桥（黑门市场 / 动漫街）', jaName: '日本橋・黒門市場', region: 'kansai', coords: [135.507, 34.666], tier: 3, spotType: 'scenic', aliases: ['黑门市场'] },
@@ -98,6 +101,7 @@ export const STATIONS_KANSAI: MapStation[] = [
   { id: 'asuka', name: '飞鸟（飞鸟历史公园 / 石舞台古坟）', jaName: '飛鳥', region: 'kansai', coords: [135.802, 34.462], tier: 3, spotType: 'scenic' },
   { id: 'yoshino', name: '吉野山（日本第一千本樱）', jaName: '吉野・吉野山', region: 'kansai', coords: [135.854, 34.374], tier: 2, spotType: 'scenic', aliases: ['吉野樱', '金峰山寺'] },
   { id: 'wakayama', name: '和歌山（和歌山城 / 黑潮市场口）', jaName: '和歌山', region: 'kansai', coords: [135.192, 34.232], tier: 2, aliases: ['和歌山城', '黑潮市场', '和歌山游艇城'] },
+  { id: 'idakiso', name: '伊太祈曾（贵志川线车库）', jaName: '伊太祈曽', region: 'kansai', coords: [135.2504, 34.2034], tier: 3, aliases: ['伊太祈曾站', '伊太祈曽駅'] },
   { id: 'kishi', name: '贵志（小玉猫站长电车）', jaName: '貴志・たま駅長', region: 'kansai', coords: [135.312, 34.210], tier: 2, spotType: 'scenic', aliases: ['小玉电车', '小玉猫站长', '草莓电车'] },
   { id: 'hashimoto', name: '桥本', jaName: '橋本', region: 'kansai', coords: [135.616, 34.319], tier: 3 },
   { id: 'gokurakubashi', name: '极乐桥（高野山登山缆车）', jaName: '極楽橋', region: 'kansai', coords: [135.581, 34.236], tier: 3 },

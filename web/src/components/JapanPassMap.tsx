@@ -95,6 +95,7 @@ interface JapanPassMapProps {
   focusStationId?: string | null;
   /** 用户在地图上串联的本次行程停靠站点顺序（实时绘制轨迹线与序号圆标） */
   tripStopIds?: string[];
+  tripCamera?: 'fit' | 'manual';
   /** 紧凑微缩模式（嵌入详情抽屉时开启，隐藏站点反查弹窗并精简控件） */
   compact?: boolean;
   /** 隐藏底部默认提示条（主页已有顶部搜索引导时可设为 true） */
@@ -125,6 +126,7 @@ export function JapanPassMap({
   onStationSelect,
   focusStationId,
   tripStopIds = [],
+  tripCamera,
   compact = false,
   hideBottomHint = false,
   legendPosition = 'top-left',
@@ -140,6 +142,17 @@ export function JapanPassMap({
   onStationSelectRef.current = onStationSelect;
 
   const [mapReady, setMapReady] = useState(false);
+  const [localMap, setLocalMap] = useState(() => !navigator.onLine);
+  useEffect(() => {
+    const offline = () => setLocalMap(true);
+    const online = () => setLocalMap(false);
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    return () => {
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
+    };
+  }, []);
   const [currentZoom, setCurrentZoom] = useState(5.2);
   const [showExcluded, setShowExcluded] = useState(true);
   const [hoverInfo, setHoverInfo] = useState<HoverTooltip | null>(null);
@@ -340,8 +353,10 @@ export function JapanPassMap({
   }, [selectedPassIds.length, activeStationSet, effectiveSelectedStationId, spotFilter]);
 
   // 3b. Build user's multi-stop itinerary trajectory & numbered pins GeoJSON
-  const { tripRouteGeoJson, tripStopsGeoJson } = useMemo(() => {
+  const { tripRouteGeoJson, tripStopsGeoJson, tripBounds } = useMemo(() => {
     const legs = buildLegsFromStopSequence(tripStopIds);
+    const bounds = new maplibregl.LngLatBounds();
+    for (const leg of legs) for (const point of leg.pathCoords) bounds.extend(point);
     const routeFeatures: Feature[] = legs
       .filter((l) => l.pathCoords.length >= 2)
       .map((l, idx) => ({
@@ -382,6 +397,7 @@ export function JapanPassMap({
     }
 
     return {
+      tripBounds: bounds.isEmpty() ? undefined : bounds,
       tripRouteGeoJson: {
         type: 'FeatureCollection',
         features: routeFeatures,
@@ -404,7 +420,11 @@ export function JapanPassMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: BASEMAP_STYLE,
+      style: localMap ? {
+        version: 8,
+        sources: {},
+        layers: [{ id: 'paper', type: 'background', paint: { 'background-color': '#FAF9F6' } }],
+      } : BASEMAP_STYLE,
       bounds: initialBounds,
       fitBoundsOptions: {
         padding: compact ? 36 : 64,
@@ -416,7 +436,10 @@ export function JapanPassMap({
     });
 
     map.addControl(
-      new maplibregl.AttributionControl({ compact: true }),
+      new maplibregl.AttributionControl({
+        compact: false,
+        customAttribution: '<a href="https://github.com/yukiice/GoToJapanPass#站点坐标来源" target="_blank" rel="noreferrer">国土交通省</a>',
+      }),
       'bottom-right'
     );
 
@@ -1224,7 +1247,8 @@ export function JapanPassMap({
     });
 
     map.on('error', () => {
-      // Gracefully ignore transient tile load errors so railway overlays remain usable
+      // A failed initial style download would otherwise suppress every local layer.
+      if (!localMap && !map.getStyle()) setLocalMap(true);
     });
 
     mapRef.current = map;
@@ -1235,7 +1259,7 @@ export function JapanPassMap({
       setMapReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [localMap]);
 
   // 5. Update GeoJSON sources reactively when selection or operator filter changes
   useEffect(() => {
@@ -1282,6 +1306,8 @@ export function JapanPassMap({
     }
   }, [mapReady, showExcluded]);
 
+  // Keep the route above the mobile sheet and to the left of the desktop panel.
+  const visibleTripBounds = tripCamera === 'fit' ? tripBounds : undefined;
   // 7. Smooth camera fitBounds when selected passes or region change
   useEffect(() => {
     const map = mapRef.current;
@@ -1289,6 +1315,18 @@ export function JapanPassMap({
 
     const isNarrow = window.innerWidth < 640;
 
+    if (tripCamera === 'manual') return;
+    if (visibleTripBounds) {
+      const height = map.getContainer().clientHeight;
+      map.fitBounds(visibleTripBounds, {
+        padding: window.innerWidth < 1024
+          ? { top: isNarrow ? 150 : 176, bottom: Math.min(height - 220, Math.ceil(window.innerHeight * 0.54) + 60), left: 62, right: 62 }
+          : { top: 180, bottom: 80, left: 64, right: 480 },
+        maxZoom: 13,
+        duration: 550,
+      });
+      return;
+    }
     if (selectedPassIds.length > 0) {
       const targetBounds = getPassesBounds(selectedPassIds);
       if (targetBounds) {
@@ -1309,11 +1347,16 @@ export function JapanPassMap({
       const st = STATION_BY_ID[focusStationId];
       const desiredZoom =
         st.tier === 4 ? 12.2 : st.tier === 3 ? 11.0 : st.tier === 2 ? 9.4 : 8.2;
+      // The station sheet sits 36px above the bottom and can occupy 54vh.
+      // Keep the marker and its label between that sheet and the search filters.
+      const bottomSheet = onStationSelectRef.current && window.innerWidth < 1024;
+      const sheetPadding = Math.min(Math.ceil(window.innerHeight * 0.54) + 36,
+        Math.max(0, map.getContainer().clientHeight - 176));
       map.flyTo({
         center: st.coords,
         zoom: Math.max(map.getZoom(), desiredZoom),
-        padding: isNarrow
-          ? { top: 100, bottom: 260, left: 24, right: 24 }
+        padding: bottomSheet
+          ? { top: isNarrow ? 120 : 155, bottom: sheetPadding, left: 24, right: 24 }
           : { top: 100, bottom: 60, left: 40, right: onStationSelectRef.current ? 390 : 40 },
         duration: 650,
       });
@@ -1330,7 +1373,7 @@ export function JapanPassMap({
       maxZoom: compact ? 10.5 : 11.2,
       duration: 620,
     });
-  }, [mapReady, selectedPassIds, activeRegion, focusStationId, compact]);
+  }, [mapReady, selectedPassIds, activeRegion, focusStationId, compact, tripCamera, visibleTripBounds]);
 
   const handleFitSelection = () => {
     const map = mapRef.current;
@@ -1362,7 +1405,7 @@ export function JapanPassMap({
       <div
         className={`pointer-events-auto absolute left-2.5 z-10 flex flex-wrap items-center gap-1.5 sm:left-3 ${
           legendPosition === 'bottom-left'
-            ? 'bottom-7 right-auto max-w-[calc(100%-64px)] sm:bottom-3 sm:max-w-[calc(100%-240px)]'
+            ? 'bottom-7 right-auto max-w-[calc(100%-64px)] lg:bottom-3 lg:max-w-[calc(100%-340px)]'
             : 'top-3'
         }`}
       >

@@ -1,6 +1,44 @@
 import type { PassItem } from '../types/pass';
 
 export const KANSAI_AND_OTHER_PASSES: PassItem[] = [
+  {
+    id: 'linimo-day', code: 'NG-02', name: 'Linimo 磁浮一日券',
+    jaName: 'リニモ1DAYフリーきっぷ', enName: 'Linimo 1 Day Free Ticket',
+    issuer: '爱知高速交通', brandColor: '#176692', regions: ['chubu'], category: 'private_rail',
+    validitySummary: '购票当日有效', eligibility: 'anyone', ticketFormats: ['车站购票'],
+    expressPolicy: 'local_only', popularity: 69,
+    variants: [{ label: '全线一日券', adultJpy: 900, childJpy: 450, days: 1 }],
+    includedLines: ['Linimo 东部丘陵线全线，藤之丘至八草当日不限次数。'],
+    keyDestinations: ['藤之丘', '长久手古战场', '艺大通', '爱·地球博纪念公园', '吉卜力公园', '八草'],
+    surchargeNotes: ['藤之丘至吉卜力公园只往返一次，单买两程更便宜。'],
+    exclusions: ['不含名古屋地铁及景点门票。'],
+    keywords: ['磁悬浮', '丰田博物馆', 'リニモ'],
+  },
+  {
+    id: 'wakayama-kishigawa-day', code: 'KS-14', name: '和歌山电铁贵志川线一日券',
+    jaName: '和歌山電鐵貴志川線1日乗車券', enName: 'Kishigawa Line 1-Day Pass',
+    issuer: '和歌山电铁', brandColor: '#A44C21', regions: ['kansai'], category: 'private_rail',
+    validitySummary: '任选 1 个乘车日', eligibility: 'anyone', ticketFormats: ['实体票', '电子票'],
+    expressPolicy: 'local_only', popularity: 66,
+    variants: [{ label: '全线一日券', adultJpy: 1200, childJpy: 600, days: 1 }],
+    includedLines: ['和歌山至贵志全线，当天不限乘车次数，可中途出站。'],
+    keyDestinations: ['和歌山', '伊太祈曾', '贵志', '小玉猫站长'],
+    surchargeNotes: ['仅在和歌山与贵志之间往返一次，单买更省。'],
+    exclusions: ['不含 JR 和南海电铁。'], keywords: ['小玉电车', '猫站长', 'Kishigawa'],
+  },
+  {
+    id: 'okinawa-shuttle-two', code: 'OT-07', name: '冲绳机场接驳巴士两次券（全区间）',
+    jaName: '沖縄エアポートシャトル 2回乗車券', enName: 'Okinawa Airport Shuttle 2-Ride Ticket',
+    issuer: '冲绳机场接驳巴士', brandColor: '#007C88', regions: ['okinawa'], category: 'bus_ferry',
+    validitySummary: '票面有效期内乘 2 次', eligibility: 'anyone', ticketFormats: ['实体票'],
+    expressPolicy: 'local_only', popularity: 78,
+    variants: [{ label: '全区间两次券', adultJpy: 3800, note: '无儿童版，儿童可单买普通票。' }],
+    includedLines: ['冲绳机场接驳巴士全区间，含那霸机场至美丽海水族馆（纪念公园前）。'],
+    keyDestinations: ['那霸机场', '冲绳美丽海水族馆', '备濑'],
+    surchargeNotes: ['可一人分两次使用，也可两人各乘一次。行程比价按每位成人独立使用两次计算。'],
+    exclusions: ['不能预约座位，满座无法上车。', '不含冲绳单轨和其他公司巴士。'],
+    keywords: ['美丽海', '纪念公园前', '机场大巴', 'Okinawa Airport Shuttle'],
+  },
   // ==================== 关西跨社 & 私铁主力 ====================
   {
     id: 'kansai-railway-pass-lite',

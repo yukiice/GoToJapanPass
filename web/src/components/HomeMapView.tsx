@@ -1,3 +1,6 @@
+import { travelersLabel } from '../data/travelers';
+import { looksLikeItinerary, preserveTripRows } from '../utils/itinerary-input';
+import { AccessOptions } from './AccessOptions';
 import { exactPlace, findPlaces, matchesSearch, parseRoute, shortName, type RouteQuery } from '../data/place-search';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -53,6 +56,9 @@ import {
   MAP_STOP_PRESETS,
   buildLegsFromStopSequence,
   evaluateCustomStationTrip,
+  groupLegFare,
+  needsFare,
+  type CustomTripEvaluation,
   formatDurationZh,
   type TripStop,
 } from '../data/station-trip-engine';
@@ -77,6 +83,7 @@ export type MapPanelContext =
 
 interface HomeMapViewProps {
   onPreviewRoute: (route: RouteQuery) => void;
+  onImport: (text: string) => void;
   currency: 'JPY' | 'CNY';
   cnyRate: number;
   /** 当前地图上画出的通票 ID（支持 0~4 款叠加） */
@@ -86,7 +93,7 @@ interface HomeMapViewProps {
   /** 用户在地图上串联的按天行程停靠站点顺序（与 Tab 3 双向同步） */
   tripStops: TripStop[];
   tripDays: number;
-  fareOverrides: Record<string, number>;
+  evaluation: CustomTripEvaluation;
   onAddTripStop: (stationId: string) => void;
   onRemoveTripStopAt: (index: number) => void;
   onUpdateTripStopDay: (index: number, day: number) => void;
@@ -94,6 +101,7 @@ interface HomeMapViewProps {
   onClearTripStops: () => void;
   onSetTripStops: (stops: TripStop[], days?: number) => void;
   onSetTripDays: (days: number) => void;
+  onUndoTrip?: () => void;
   onShareTrip: (explicitPassIds?: string[]) => void;
   onExportMarkdown: () => void;
   onPrintItinerary: () => void;
@@ -129,7 +137,7 @@ const QUICK_PLACES: { label: string; stationId: string }[] = [
   { label: '河口湖 / 富士山', stationId: 'kawaguchiko' },
   { label: '上高地', stationId: 'kamikochi' },
   { label: '白川乡', stationId: 'shirakawago' },
-  { label: '银山温泉', stationId: 'oishida' },
+  { label: '银山温泉', stationId: 'ginzan-onsen' },
   { label: '富田农场', stationId: 'nakafurano' },
   { label: '由布院', stationId: 'yufuin' },
 ];
@@ -214,8 +222,9 @@ export function HomeMapView({
   panelContext,
   tripStops,
   tripDays,
-  fareOverrides,
+  evaluation: tripEval,
   onPreviewRoute,
+  onImport,
   onAddTripStop,
   onRemoveTripStopAt,
   onUpdateTripStopDay,
@@ -223,6 +232,7 @@ export function HomeMapView({
   onClearTripStops,
   onSetTripStops,
   onSetTripDays,
+  onUndoTrip,
   onShareTrip,
   onExportMarkdown,
   onPrintItinerary,
@@ -351,6 +361,10 @@ export function HomeMapView({
 
     // If query matches a station cleanly (exact name/alias OR unique station match when no pass name matches directly),
     // fly directly to that station at fine zoom and pop all covering passes!
+    if (looksLikeItinerary(q)) {
+      onImport(q);
+      return;
+    }
     const route = parseRoute(q);
     if (route) {
       onPreviewRoute(route);
@@ -428,14 +442,7 @@ export function HomeMapView({
     () => tripStops.map((s) => s.stationId),
     [tripStops]
   );
-  const tripLegs = useMemo(
-    () => buildLegsFromStopSequence(tripStops, fareOverrides),
-    [tripStops, fareOverrides]
-  );
-  const tripEval = useMemo(
-    () => evaluateCustomStationTrip(tripLegs, tripDays),
-    [tripLegs, tripDays]
-  );
+  const tripLegs = tripEval.legs;
 
   // Compute popped panel data
   const panelData = useMemo(() => {
@@ -514,7 +521,7 @@ export function HomeMapView({
     currency === 'JPY' ? formatJpy(jpy) : formatCny(jpy, cnyRate);
 
   return (
-    <div className="relative h-[calc(100vh-56px)] min-h-[560px] w-full overflow-hidden bg-[#EBF0F4]">
+    <div className="relative min-h-[340px] w-full flex-1 overflow-hidden bg-[#EBF0F4]">
       {/* Full-Bleed Interactive Map */}
       <JapanPassMap
         selectedPassIds={mapPassIds}
@@ -524,6 +531,7 @@ export function HomeMapView({
         selectedStationId={selectedStationId}
         focusStationId={selectedStationId}
         tripStopIds={tripStopIds}
+        tripCamera={isTripPanelOpen ? quickPinMode ? 'manual' : 'fit' : undefined}
         onStationSelect={handleSelectStation}
         hideBottomHint
         legendPosition="bottom-left"
@@ -563,6 +571,7 @@ export function HomeMapView({
                 setIsFocused(true);
               }}
               onKeyDown={handleKeyDown}
+              onPaste={e => preserveTripRows(e, setInputValue)}
               placeholder={`搜景点、通票或路线，如 关西机场到京都`}
               className="w-full min-w-0 bg-transparent py-1 text-sm text-[#1C1917] placeholder:text-[#A8A29E] focus:outline-none"
             />
@@ -623,15 +632,12 @@ export function HomeMapView({
                           : 'hover:bg-[#FAF9F6]'
                       }`}
                     >
-                      <span className="flex items-center gap-2 text-[#44403C]">
-                        <Search className="h-3.5 w-3.5 text-[#1B365D]" />
-                        {routeSuggestion ? '路线比价' : '搜索'}「
-                        <strong className="font-bold text-[#1C1917]">
-                          {inputValue.trim()}
-                        </strong>
-                        」
+                      <span className="flex min-w-0 items-center gap-2 text-[#44403C]">
+                        <Search className="h-3.5 w-3.5 shrink-0 text-[#1B365D]" />
+                        <span className="shrink-0">{looksLikeItinerary(inputValue) ? '按天导入' : routeSuggestion ? '路线比价' : '搜索'}</span>
+                        <strong className="truncate font-bold text-[#1C1917]">{inputValue.trim()}</strong>
                       </span>
-                      <span className="text-[11px] font-semibold text-[#1B365D]">
+                      <span className="shrink-0 text-[11px] font-semibold text-[#1B365D]">
                         回车确认
                       </span>
                     </button>
@@ -765,6 +771,8 @@ export function HomeMapView({
                   <div className="p-3">
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#1B365D]">
                       <Route size={14} /> 热门路线比价
+                      <button type="button" onClick={() => { setIsFocused(false); onImport(''); }}
+                        className="ml-auto rounded-lg px-2 py-1 font-semibold text-[#AD3322] transition hover:bg-rose-50">粘贴多日行程</button>
                     </div>
                     <div className="mb-3 flex flex-wrap gap-1.5 border-b border-stone-100 pb-3">
                       {['关西机场 → 京都', '大阪 ↔ USJ', '东京 → 迪士尼'].map(label => (
@@ -928,7 +936,7 @@ export function HomeMapView({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
             transition={{ duration: 0.22 }}
-            className="pointer-events-none absolute bottom-[68px] left-2.5 right-[60px] z-10 sm:bottom-12 sm:left-1/2 sm:right-auto sm:w-[calc(100%-2rem)] sm:max-w-xl sm:-translate-x-1/2"
+            className="pointer-events-none absolute bottom-[68px] left-2.5 right-[60px] z-10 lg:bottom-12 sm:left-1/2 sm:right-auto sm:w-[calc(100%-2rem)] sm:max-w-xl sm:-translate-x-1/2"
           >
             {tripStopIds.length > 0 ? (
               <div className="pointer-events-auto flex items-center justify-between gap-2 rounded-2xl border border-[#C9402C]/30 bg-white/96 px-3 py-2 shadow-lg backdrop-blur-md sm:px-3.5 sm:py-2.5">
@@ -945,7 +953,8 @@ export function HomeMapView({
                     <strong className="text-[#1C1917]">
                       {tripStopIds.length} 站
                     </strong>
-                    {tripEval.cashTotalJpy > 0 && (
+                    {tripEval.missingFares > 0 && <span className="ml-1 text-amber-800">· {tripEval.missingFares} 段待补价</span>}
+                    {tripEval.cashTotalJpy > 0 && !tripEval.missingFares && (
                       <>
                         <span className="hidden sm:inline">
                           {' '}
@@ -1016,23 +1025,14 @@ export function HomeMapView({
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 40 }}
             transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-            className="absolute bottom-9 left-3 right-3 z-30 flex max-h-[60vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[404px]"
+            className="absolute bottom-9 left-3 right-3 z-30 flex max-h-[54vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[404px]"
           >
             {/* Trip Panel Header */}
-            <div className="flex items-start justify-between gap-2 border-b border-[#E7E5E0] bg-[#FAF9F6] px-4 py-3.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#C9402C] text-white">
-                    <Route className="h-3.5 w-3.5" />
-                  </span>
-                  <h2 className="text-[15px] font-extrabold text-[#1C1917]">
-                    我的地图行程连线（{tripStopIds.length} 站）
-                  </h2>
-                </div>
-                <p className="mt-0.5 text-[11px] text-[#78716C]">
-                  按 1 位成人比价，里程估价和参考票价可在算账页修改
-                </p>
-              </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-[#E7E5E0] bg-[#FAF9F6] px-3 py-2.5">
+              <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1C1917]">
+                <Route size={16} className="text-[#C9402C]"/>
+                我的行程 <span className="text-xs font-medium text-stone-500">{tripStopIds.length} 站</span>
+              </h2>
               <div className="flex shrink-0 items-center gap-1">
                 {tripStops.length > 0 && (
                   <>
@@ -1101,22 +1101,12 @@ export function HomeMapView({
                 <span className="text-[11px] font-semibold text-[#57534E]">
                   天数
                 </span>
-                <div className="inline-flex rounded-full border border-[#E7E5E0] bg-[#FAF9F6] p-0.5">
-                  {[1, 2, 3, 5, 6, 7, 10, 14].map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => onSetTripDays(d)}
-                      className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold transition ${
-                        tripDays === d
-                          ? 'bg-[#1B365D] text-white'
-                          : 'text-[#78716C] hover:text-[#1C1917]'
-                      }`}
-                    >
-                      {d}日
-                    </button>
-                  ))}
-                </div>
+                <select aria-label="选择行程天数" value={tripDays} onChange={e => onSetTripDays(Number(e.target.value))}
+                  className="rounded-full border border-stone-200 bg-[#FAF9F6] px-2 py-1 text-xs font-semibold text-[#1B365D] transition hover:bg-stone-100">
+                  {Array.from({ length: 21 }, (_, i) => i + 1).map(d => <option key={d} value={d} disabled={tripStops.some(stop => stop.day > d)}>{d} 天</option>)}
+                </select>
+                {onUndoTrip && <button type="button" onClick={onUndoTrip}
+                  className="rounded-full px-2 py-1 text-xs font-semibold text-[#1B365D] transition hover:bg-stone-100">撤销</button>}
               </div>
               <button
                 type="button"
@@ -1141,7 +1131,7 @@ export function HomeMapView({
                   <div className="flex items-center justify-between text-[11px] text-white/75">
                     <span className="inline-flex items-center gap-1">
                       <Calculator className="h-3.5 w-3.5" />
-                      1 人成人最优省钱结论
+                      单买与通票比价 · {travelersLabel(tripEval.travelers)}
                     </span>
                     {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 && (
                       <span className="rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-extrabold text-[#1C1917]">
@@ -1150,7 +1140,11 @@ export function HomeMapView({
                     )}
                   </div>
 
-                  {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 ? (
+                  {tripEval.missingFares ? (
+                    <button onClick={onGoToSavingsTab} className="mt-2 text-left text-xs font-semibold text-amber-200 transition hover:text-white">
+                      {tripEval.missingFares} 段交通自理 · 已知费用 {fmtMoney(tripEval.cashTotalJpy)} · 去补价 →
+                    </button>
+                  ) : tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 ? (
                     <>
                       <div className="mt-1.5 text-sm font-extrabold leading-snug">
                         {tripEval.bestPlan.passes.map((p) => p.name).join(' + ')}
@@ -1226,11 +1220,11 @@ export function HomeMapView({
                   ) : (
                     <div className="mt-1.5">
                       <div className="text-xs font-extrabold text-amber-300">
-                        当前路线直接单买 / 刷 IC 卡更省钱！
+                        建议单独购票
                       </div>
                       <p className="mt-0.5 text-[11px] text-white/80">
                         单买总计约 {fmtMoney(tripEval.cashTotalJpy)}
-                        ，买通票反而不划算。继续点选更多远途景点即可实时重算。
+                        ，暂未找到更省的通票。
                       </p>
                     </div>
                   )}
@@ -1245,7 +1239,7 @@ export function HomeMapView({
                       行程停靠顺序（点击地图或搜索继续加站）
                     </span>
                     <span className="text-[11px] font-semibold text-[#57534E]">
-                      单买 {fmtMoney(tripEval.cashTotalJpy)}
+                      {tripEval.missingFares ? '已知' : '单买'} {fmtMoney(tripEval.cashTotalJpy)}
                     </span>
                   </div>
 
@@ -1271,6 +1265,7 @@ export function HomeMapView({
                                 onChange={(e) =>
                                   onUpdateTripStopDay(idx, Number(e.target.value))
                                 }
+                                title="调整日期时会同步相邻站点，保持行程顺序"
                                 aria-label={`第 ${idx + 1} 站天数`}
                                 className="shrink-0 rounded bg-[#1B365D]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#1B365D] focus:outline-none"
                               >
@@ -1335,10 +1330,10 @@ export function HomeMapView({
                                 )}
                                 <span className="truncate">
                                   {leg.modeLabel} ·{' '}
-                                  <Clock className="inline h-2.5 w-2.5 align-text-top text-[#78716C]" />{' '}
-                                  {formatDurationZh(leg.durationMinutes)} ·{' '}
+                                  {!!leg.routeSteps.length && <><Clock className="inline h-2.5 w-2.5 align-text-top text-[#78716C]" />{' '}
+                                  {formatDurationZh(leg.durationMinutes)} ·{' '}</>}
                                   <strong className="text-[#44403C]">
-                                    {fmtMoney(leg.oneWayJpy)}
+                                    {needsFare(leg) ? '待补价' : fmtMoney(groupLegFare(leg, tripEval.travelers))}
                                   </strong>
                                 </span>
                               </span>
@@ -1353,7 +1348,7 @@ export function HomeMapView({
                                   }`}
                                 >
                                   {legStatus.status === 'included'
-                                    ? '通票全包'
+                                    ? legStatus.cashJpy > 0 ? `儿童另购 ${fmtMoney(legStatus.cashJpy)}` : '通票全包'
                                     : legStatus.status === 'surcharge'
                                       ? `补券 ${fmtMoney(legStatus.surchargeJpy)}`
                                       : '需单买'}
@@ -1386,7 +1381,7 @@ export function HomeMapView({
                       onClick={() => {
                         onSetTripStops(preset.stops, preset.tripDays);
                         const legs = buildLegsFromStopSequence(preset.stops);
-                        const ev = evaluateCustomStationTrip(legs, preset.tripDays);
+                        const ev = evaluateCustomStationTrip(legs, preset.tripDays, tripEval.travelers);
                         if (ev.bestPlan && ev.bestPlan.savingJpy > 0) {
                           onSetMapPassIds(ev.bestPlan.passes.map((p) => p.id));
                         } else {
@@ -1418,7 +1413,7 @@ export function HomeMapView({
             animate={{ opacity: 1, x: 0, y: 0 }}
             exit={{ opacity: 0, x: 40, y: 0 }}
             transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-            className="absolute bottom-9 left-3 right-3 z-30 flex max-h-[54vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[392px]"
+            className={`absolute bottom-9 left-3 right-3 z-30 flex max-h-[54vh] flex-col overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white/98 shadow-2xl backdrop-blur-md lg:left-auto lg:right-4 lg:top-4 lg:max-h-none lg:w-[392px] ${panelData.items.length === 0 ? 'lg:bottom-auto lg:max-h-[calc(100%-52px)]' : ''}`}
           >
             {/* Panel Header */}
             <div className="flex items-start justify-between gap-2 border-b border-[#E7E5E0] bg-[#FAF9F6] px-4 py-3.5">
@@ -1463,6 +1458,7 @@ export function HomeMapView({
               </button>
             </div>
 
+            <div key={selectedStationId} className="min-h-0 overflow-y-auto overscroll-contain lg:flex lg:flex-1 lg:flex-col">
             {/* Add-to-Trip Action Strip + Station Railway Operators & Lines (when viewing a station) */}
             {panelContext.kind === 'station' && (() => {
               const target = STATION_BY_ID[panelContext.stationId];
@@ -1524,19 +1520,16 @@ export function HomeMapView({
                       {originQuery.trim() && !origins.length && <p className="mt-2 text-xs text-stone-500">请换一个出发地</p>}
                     </div>
                   )}
-                  {target.id === 'asahiyama-zoo' && (
-                    <button onClick={() => compareFrom(STATION_BY_ID.asahikawa)}
-                      className="bg-amber-50 px-4 py-2 text-left text-xs leading-relaxed text-amber-950 transition hover:bg-amber-100">
-                      从旭川站前 6 号站台换乘 41 / 47 路，约 40 分钟，巴士需另付费。查看票价 →
-                    </button>
+                  {originQuery === null && (
+                    <AccessOptions travelers={tripEval.travelers} target={target} currency={currency} cnyRate={cnyRate} onPreviewRoute={onPreviewRoute} />
                   )}
                   {/* Station Railway Company Ownership & Serving Lines */}
                   {originQuery === null && stOps.length > 0 && (
-                    <div className="max-h-[18dvh] shrink-0 overflow-y-auto border-b border-[#F1EFEA] bg-[#FAF9F6]/70 px-4 py-2.5 lg:max-h-[32dvh]">
+                    <div className="shrink-0 border-b border-[#F1EFEA] bg-[#FAF9F6]/70 px-4 py-2.5 lg:max-h-[28dvh] lg:overflow-y-auto">
                       <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-[#57534E]">
                         <span className="inline-flex items-center gap-1">
                           <TrainFront className="h-3.5 w-3.5 text-[#1B365D]" />
-                          进驻铁路 / 交通公司（{stOps.length} 家）
+                          交通运营商（{stOps.length} 家）
                         </span>
                         <span className="text-[10px] font-normal text-[#78716C]">
                           不同公司通票互不通用
@@ -1668,11 +1661,11 @@ export function HomeMapView({
             )}
 
             {/* Matching Passes List */}
-            <div className="flex-1 divide-y divide-[#F5F3EF] overflow-y-auto p-2.5">
+            <div className="flex-1 divide-y divide-[#F5F3EF] p-2.5 lg:min-h-24 lg:overflow-y-auto">
               {panelData.items.length === 0 ? (
-                <div className="py-10 text-center text-xs text-[#A8A29E]">
+                <div className="px-2 py-2 text-center text-xs leading-relaxed text-stone-500">
                   {panelContext.kind === 'station'
-                    ? '暂无关联通票。可将此站加入行程，分段核对接驳和单买费用。'
+                    ? '暂无关联通票，可查询单买费用或加入行程。'
                     : '未找到匹配结果。试试站名、景点，或输入「大阪到京都」查路线。'}
                 </div>
               ) : (
@@ -1802,9 +1795,13 @@ export function HomeMapView({
               )}
             </div>
 
+            </div>
+
             {/* Footer Link to Tab B */}
             <div className="flex items-center justify-between border-t border-[#F1EFEA] bg-[#FAF9F6] px-4 py-2.5 text-[11px]">
-              <span className="text-[#78716C]">点击通票可单独画线，点「画线叠加」多券对比</span>
+              <span className="text-[#78716C]">
+                {panelData.items.length ? '点击通票可单独画线，点「画线叠加」多券对比' : '也可搜索「出发地到目的地」查路线'}
+              </span>
               <button
                 type="button"
                 onClick={onGoToAllPasses}

@@ -1,4 +1,9 @@
-import { matchesSearch, parseRoute, type RouteQuery } from './data/place-search';
+import { looksLikeItinerary, preserveTripRows } from './utils/itinerary-input';
+import { SOLO } from './data/travelers';
+import { editStopOrder, moveStopDay, type TripState } from './utils/trip-edit';
+import { AccessOptions } from './components/AccessOptions';
+import { getPassesCoveringStation } from './data/pass-map-coverage';
+import { exactPlace, shortName, matchesSearch, parseRoute, type RouteQuery } from './data/place-search';
 import { RoutePreview } from './components/RoutePreview';
 import {
   Suspense,
@@ -36,6 +41,7 @@ import {
 import {
   ALL_PASSES,
   TRAVEL_SCENARIOS,
+  formatCny,
   formatJpy,
   getKeywordSuggestions,
   getMinAdultPrice,
@@ -58,10 +64,14 @@ import { STATION_BY_ID } from './data/map-topology';
 import {
   buildLegsFromStopSequence,
   evaluateCustomStationTrip,
+  routeStopIds,
   type TripStop,
 } from './data/station-trip-engine';
 import {
   buildShareTripUrl,
+  consumeShareParams,
+  DRAFTS_STORAGE_KEY,
+  DRAFT_LIMIT,
   loadPersistedTripState,
   loadSavedDrafts,
   parseShareStateFromUrl,
@@ -74,6 +84,9 @@ import { buildItineraryMarkdown } from './utils/trip-export';
 import { PrintableTripSheet } from './components/PrintableTripSheet';
 
 // Lazy-load secondary heavy views & modals to speed up initial map first-paint
+const ItineraryImport = lazy(() =>
+  import('./components/ItineraryImport').then(m => ({ default: m.ItineraryImport }))
+);
 const PassTable = lazy(() =>
   import('./components/PassTable').then((m) => ({ default: m.PassTable }))
 );
@@ -122,29 +135,27 @@ const CATEGORY_ORDER: PassCategory[] = [
 export default function App() {
   // 顶层主 Tab：默认主页 = 地图找券（搜索 + 地图）；Tab B = 全部通票；Tab C = 省钱算账
   const [preview, setPreview] = useState<RouteQuery | undefined>();
+  const [pendingImport, setPendingImport] = useState<{ text: string; afterImport?: () => void }>();
+  const openImport = useCallback((text: string, afterImport?: () => void) => {
+    setPendingImport({ text: text.replace(/[;；]/g, '\n'), afterImport });
+  }, []);
   const [mainTab, setMainTab] = useState<MainTab>('map');
 
   // Hydrate initial state from shared URL first, then localStorage
   const initialHydration = useMemo(() => {
     const fromUrl = parseShareStateFromUrl();
-    if (fromUrl) {
-      return {
-        stops: fromUrl.stops,
-        tripDays: fromUrl.tripDays,
-        passIds: fromUrl.passIds,
-        fareOverrides: fromUrl.fareOverrides,
-        fromShareUrl: true,
-        currency: undefined as CurrencyMode | undefined,
-        cnyRate: undefined as number | undefined,
-      };
-    }
     const stored = loadPersistedTripState();
-    return {
+    const localTrip: TripState = {
       stops: stored?.stops ?? [],
       tripDays: stored?.tripDays ?? 5,
-      passIds: [] as string[],
       fareOverrides: stored?.fareOverrides ?? {},
-      fromShareUrl: false,
+      travelers: stored?.travelers ?? SOLO,
+    };
+    const sharedTrip = fromUrl?.stops.length ? fromUrl : null;
+    return {
+      localTrip,
+      sharedTrip,
+      passIds: fromUrl?.passIds ?? [],
       currency: stored?.currency,
       cnyRate: stored?.cnyRate,
     };
@@ -153,9 +164,9 @@ export default function App() {
   // Home Map state (default clean map unless opened via a shared trip URL)
   const [mapPassIds, setMapPassIds] = useState<string[]>(initialHydration.passIds);
   const [mapPanelContext, setMapPanelContext] = useState<MapPanelContext>(
-    initialHydration.fromShareUrl && initialHydration.stops.length > 0
+    initialHydration.sharedTrip
       ? { kind: 'trip' }
-      : initialHydration.fromShareUrl && initialHydration.passIds.length > 0
+      : initialHydration.passIds.length > 0
         ? {
             kind: 'passes',
             title: '分享的通票方案',
@@ -165,14 +176,39 @@ export default function App() {
   );
 
   // Shared multi-day itinerary state (auto-persisted & synced with Tab 3)
-  const [tripStops, setTripStops] = useState<TripStop[]>(initialHydration.stops);
-  const [tripDays, setTripDays] = useState<number>(initialHydration.tripDays);
-  const [fareOverrides, setFareOverrides] = useState<Record<string, number>>(
-    initialHydration.fareOverrides
-  );
+  const [{ current, past }, setEditor] = useState<{ current: TripState; past: TripState[] }>(() => {
+    const { sharedTrip, localTrip } = initialHydration;
+    if (!sharedTrip) return { current: localTrip, past: [] };
+    const { stops, tripDays, fareOverrides, travelers } = sharedTrip;
+    return {
+      current: { stops, tripDays, fareOverrides, travelers },
+      past: localTrip.stops.length ? [localTrip] : [],
+    };
+  });
+  const { stops: tripStops, tripDays, fareOverrides, travelers } = current;
+  const editTrip = useCallback((edit: (trip: TripState) => TripState) => {
+    setEditor(state => {
+      const next = edit(state.current);
+      if (next === state.current) return state;
+      return { current: next, past: [...state.past.slice(-19), state.current] };
+    });
+  }, []);
+  const undoTrip = useCallback(() => {
+    setEditor(state => state.past.length
+      ? { current: state.past[state.past.length - 1], past: state.past.slice(0, -1) }
+      : state);
+  }, []);
   const [savedDrafts, setSavedDrafts] = useState<SavedTripDraft[]>(() =>
     loadSavedDrafts()
   );
+
+  useEffect(() => {
+    const syncDrafts = (event: StorageEvent) => {
+      if (event.key === DRAFTS_STORAGE_KEY || event.key === null) setSavedDrafts(loadSavedDrafts());
+    };
+    window.addEventListener('storage', syncDrafts);
+    return () => window.removeEventListener('storage', syncDrafts);
+  }, []);
 
   // Tab B (All Passes) two-stage search & filters
   const [inputValue, setInputValue] = useState('');
@@ -203,6 +239,7 @@ export default function App() {
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
+  const headerRef = useRef<HTMLElement>(null);
   const [swUpdateWorker, setSwUpdateWorker] = useState<ServiceWorker | null>(
     null
   );
@@ -232,17 +269,32 @@ export default function App() {
   );
 
   // Auto-persist itinerary, per-leg fare overrides & currency preferences to localStorage
+  const pendingShare = useRef(Boolean(initialHydration.sharedTrip));
+  const warnedAboutStorage = useRef(false);
   useEffect(() => {
-    savePersistedTripState({
-      stops: tripStops,
-      tripDays,
-      fareOverrides,
-      currency,
-      cnyRate,
-    });
-  }, [tripStops, tripDays, fareOverrides, currency, cnyRate]);
+    const saved = savePersistedTripState({ ...current, currency, cnyRate });
+    if (saved && pendingShare.current) {
+      consumeShareParams();
+      pendingShare.current = false;
+    }
+    if (!saved && !warnedAboutStorage.current) {
+      pushToast('浏览器无法保存行程，刷新前请先复制分享链接', 'info');
+      warnedAboutStorage.current = true;
+    }
+  }, [current, currency, cnyRate, pushToast]);
 
-  // Monitor online/offline state for PWA subway/flight offline banner
+  // Both banners can wrap. Keep sticky content below the actual header.
+  useEffect(() => {
+    const header = headerRef.current;
+    const shell = header?.parentElement;
+    if (!header || !shell) return;
+    const observer = new ResizeObserver(() => {
+      shell.style.setProperty('--header-height', `${header.offsetHeight}px`);
+    });
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     const goOffline = () => setIsOffline(true);
     const goOnline = () => setIsOffline(false);
@@ -310,88 +362,79 @@ export default function App() {
     }
   }, [isRefreshingFx, pushToast]);
 
-  const handleAddTripStop = useCallback(
-    (stationId: string) => {
-      const st = STATION_BY_ID[stationId];
-      setTripStops((prev) => {
-        if (prev[prev.length - 1]?.stationId === stationId) {
-          pushToast('上一站已是该站点，请换选下一目的地', 'info');
-          return prev;
-        }
-        const defaultDay = prev.length > 0 ? prev[prev.length - 1].day : 1;
-        const next = [...prev, { stationId, day: defaultDay }];
-        if (st) {
-          pushToast(
-            `已加入第 ${defaultDay} 天（第 ${next.length} 站）：${st.name.replace(/（.*?）/g, '')}`,
-            'success'
-          );
-        }
-        return next;
-      });
-    },
-    [pushToast]
-  );
+  const handleAddTripStop = useCallback((stationId: string, requestedDay?: number) => {
+    const st = STATION_BY_ID[stationId];
+    if (!st) return;
+    const last = tripStops.at(-1);
+    if (last?.stationId === stationId) {
+      pushToast('上一站已是该站点，请换选下一目的地', 'info');
+      return;
+    }
+    const day = Math.min(21, Math.max(last?.day ?? 1, requestedDay ?? 1));
+    const added = last ? routeStopIds(last.stationId, stationId).slice(1) : [stationId];
+    editTrip(trip => ({
+      ...trip, tripDays: Math.max(trip.tripDays, day), stops: [...trip.stops, ...added.map(id => ({ stationId: id, day }))],
+    }));
+    if (last && buildLegsFromStopSequence([last.stationId, ...added]).some(l => !l.routeSteps.length)) {
+      pushToast('缺少衔接交通数据，请在省钱算账中补填票价', 'info');
+      return;
+    }
+    pushToast(added.length > 1
+      ? `已加入第 ${day} 天，经${added.slice(0, -1).map(id => shortName(STATION_BY_ID[id])).join('、')}换乘至${shortName(st)}`
+      : `已加入第 ${day} 天（第 ${tripStops.length + 1} 站）：${shortName(st)}`);
+  }, [tripStops, editTrip, pushToast]);
 
   const handleRemoveTripStopAt = useCallback((index: number) => {
-    setTripStops((prev) => prev.filter((_, i) => i !== index));
-  }, []);
+    editTrip(trip => editStopOrder(trip, index, 0));
+  }, [editTrip]);
 
   const handleUpdateTripStopDay = useCallback((index: number, day: number) => {
-    setTripStops((prev) =>
-      prev.map((s, i) => (i === index ? { ...s, day } : s))
-    );
-    setTripDays((prevDays) => Math.max(prevDays, day));
-  }, []);
+    const needsAdjustment = tripStops.some((stop, i) => i < index ? stop.day > day : i > index && stop.day < day);
+    editTrip(trip => moveStopDay(trip, index, day));
+    if (needsAdjustment) pushToast('已同步调整相邻站点日期，可撤销', 'info');
+  }, [editTrip, tripStops, pushToast]);
 
   const handleMoveTripStop = useCallback((index: number, delta: -1 | 1) => {
-    setTripStops((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.length) return prev;
-      const copy = [...prev];
-      [copy[index], copy[target]] = [copy[target], copy[index]];
-      return copy;
-    });
-  }, []);
+    editTrip(trip => editStopOrder(trip, index, delta));
+  }, [editTrip]);
 
   const handleClearTripStops = useCallback(() => {
-    setTripStops([]);
-    setFareOverrides({});
-    pushToast('已清空地图行程连线', 'info');
-  }, [pushToast]);
+    editTrip(trip => ({ ...trip, stops: [], fareOverrides: {} }));
+    pushToast('已清空行程，可撤销恢复', 'info');
+  }, [editTrip, pushToast]);
 
-  const handleSetTripStops = useCallback((stops: TripStop[], days?: number) => {
-    setTripStops(stops);
-    setFareOverrides({});
-    if (days !== undefined) setTripDays(days);
-  }, []);
+  const handleSetTripStops = useCallback((stops: TripStop[], days?: number, append = false) => {
+    editTrip(trip => ({
+      ...trip,
+      stops: append ? [...trip.stops, ...stops] : stops,
+      tripDays: days === undefined ? trip.tripDays : append ? Math.max(days, trip.tripDays) : days,
+      fareOverrides: append ? trip.fareOverrides : {},
+    }));
+  }, [editTrip]);
 
-  const handleSetLegFareOverride = useCallback(
-    (legId: string, jpy: number | null) => {
-      setFareOverrides((prev) => {
-        const next = { ...prev };
-        if (jpy === null) {
-          delete next[legId];
-        } else {
-          next[legId] = Math.max(0, Math.round(jpy));
-        }
-        return next;
-      });
-      pushToast(
-        jpy === null ? '已恢复该段参考价' : `已将该段票价微调为 ${formatJpy(jpy)}，全部通票已实时重算`,
-        'success'
-      );
-    },
-    [pushToast]
-  );
+  const setTripDays = useCallback((days: number) => {
+    editTrip(trip => trip.tripDays === days || trip.stops.some(s => s.day > days)
+      ? trip : { ...trip, tripDays: days });
+  }, [editTrip]);
+
+  const handleSetLegFareOverride = useCallback((legId: string, jpy: number | null) => {
+    editTrip(trip => {
+      const next = { ...trip.fareOverrides };
+      if (jpy === null) delete next[legId];
+      else next[legId] = Math.max(0, Math.round(jpy));
+      return { ...trip, fareOverrides: next };
+    });
+    pushToast(jpy === null ? '已恢复该段参考价' : `已将该段票价微调为 ${formatJpy(jpy)}，全部通票已实时重算`);
+  }, [editTrip, pushToast]);
 
   const handleResetAllFareOverrides = useCallback(() => {
-    setFareOverrides({});
+    editTrip(trip => ({ ...trip, fareOverrides: {} }));
     pushToast('已恢复全部路段默认参考票价', 'info');
-  }, [pushToast]);
+  }, [editTrip, pushToast]);
 
   const handleSaveTripDraft = useCallback(
     (customName?: string) => {
-      if (tripStops.length === 0) return;
+      if (!tripStops.length || savedDrafts.length >= DRAFT_LIMIT) return false;
       const firstSt = STATION_BY_ID[tripStops[0].stationId];
       const lastSt = STATION_BY_ID[tripStops[tripStops.length - 1].stationId];
       const firstName = firstSt
@@ -409,39 +452,42 @@ export default function App() {
         name: defaultName,
         stops: tripStops.map((s) => ({ ...s })),
         tripDays,
+        travelers,
         fareOverrides: { ...fareOverrides },
         updatedAt: Date.now(),
       };
-      setSavedDrafts((prev) => {
-        const next = [draft, ...prev].slice(0, 8);
-        saveSavedDrafts(next);
-        return next;
-      });
-      pushToast(`已保存到草稿箱：「${defaultName}」`, 'success');
+      const next = [draft, ...savedDrafts];
+      if (!saveSavedDrafts(next)) {
+        pushToast('草稿未保存，请检查浏览器存储权限或复制分享链接', 'info');
+        return false;
+      }
+      setSavedDrafts(next);
+      pushToast(`已保存到草稿箱「${defaultName}」`, 'success');
+      return true;
     },
-    [tripStops, tripDays, fareOverrides, pushToast]
+    [tripStops, tripDays, fareOverrides, travelers, savedDrafts, pushToast]
   );
 
   const handleLoadTripDraft = useCallback(
     (draft: SavedTripDraft) => {
-      setTripStops(draft.stops.map((s) => ({ ...s })));
-      setTripDays(draft.tripDays);
-      setFareOverrides({ ...draft.fareOverrides });
+      editTrip(() => ({ travelers: draft.travelers, stops: draft.stops, tripDays: draft.tripDays, fareOverrides: draft.fareOverrides }));
       pushToast(`已切换至草稿方案：「${draft.name}」`, 'success');
     },
-    [pushToast]
+    [editTrip, pushToast]
   );
 
   const handleDeleteTripDraft = useCallback(
     (draftId: string) => {
-      setSavedDrafts((prev) => {
-        const next = prev.filter((d) => d.id !== draftId);
-        saveSavedDrafts(next);
-        return next;
-      });
+      const next = savedDrafts.filter(d => d.id !== draftId);
+      if (!saveSavedDrafts(next)) {
+        pushToast('删除失败，请检查浏览器存储权限', 'info');
+        return false;
+      }
+      setSavedDrafts(next);
       pushToast('已删除草稿方案', 'info');
+      return true;
     },
-    [pushToast]
+    [savedDrafts, pushToast]
   );
 
   const handleShareTrip = useCallback(
@@ -451,27 +497,23 @@ export default function App() {
         tripDays,
         passIds: explicitPassIds ?? mapPassIds,
         fareOverrides,
+        travelers,
       });
-      try {
-        window.history.replaceState(null, '', url);
-      } catch {
-        // Ignore history restrictions
-      }
       try {
         await navigator.clipboard.writeText(url);
         pushToast('已复制行程分享链接，发给同行伙伴即可同步打开！', 'success');
       } catch {
-        pushToast('已将行程写入当前浏览器地址栏，直接复制网址即可分享！', 'info');
+        window.prompt('请复制行程分享链接', url);
       }
     },
-    [tripStops, tripDays, mapPassIds, fareOverrides, pushToast]
+    [tripStops, tripDays, mapPassIds, fareOverrides, travelers, pushToast]
   );
 
   // Shared live evaluation for Markdown export & printable A4 sheet (from any tab)
   const sharedTripEval = useMemo(() => {
     const legs = buildLegsFromStopSequence(tripStops, fareOverrides);
-    return evaluateCustomStationTrip(legs, tripDays);
-  }, [tripStops, fareOverrides, tripDays]);
+    return evaluateCustomStationTrip(legs, tripDays, travelers);
+  }, [tripStops, fareOverrides, tripDays, travelers]);
 
   const handleExportMarkdown = useCallback(async () => {
     if (sharedTripEval.legs.length === 0) {
@@ -486,6 +528,7 @@ export default function App() {
           ? sharedTripEval.bestPlan.passes.map((p) => p.id)
           : mapPassIds,
       fareOverrides,
+      travelers,
     });
     const md = buildItineraryMarkdown({
       stops: tripStops,
@@ -515,6 +558,7 @@ export default function App() {
     tripDays,
     mapPassIds,
     fareOverrides,
+    travelers,
     currency,
     cnyRate,
     pushToast,
@@ -589,6 +633,9 @@ export default function App() {
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, []);
 
+  const committedPlace = useMemo(() => exactPlace(committedQuery), [committedQuery]);
+  const noStationPass = useMemo(() => committedPlace && !getPassesCoveringStation(committedPlace.id).length, [committedPlace]);
+
   // Pre-region filtered list for Tab B (driven ONLY by committedQuery)
   const preRegionPasses = useMemo(() => {
     return ALL_PASSES.filter((pass) => {
@@ -629,6 +676,7 @@ export default function App() {
   ]);
 
   // Tab B autocomplete suggestions
+  const bulkInput = looksLikeItinerary(inputValue);
   const routeSuggestion = useMemo(() => parseRoute(inputValue), [inputValue]);
   const keywordSuggestions = useMemo(
     () => getKeywordSuggestions(inputValue, matchesSearch),
@@ -741,7 +789,9 @@ export default function App() {
   const commitSearch = useCallback((term: string) => {
     const cleaned = term.trim();
     const route = parseRoute(cleaned);
-    if (route) {
+    if (looksLikeItinerary(cleaned)) {
+      openImport(cleaned);
+    } else if (route) {
       setPreview(route);
     } else {
       setInputValue(cleaned);
@@ -749,7 +799,7 @@ export default function App() {
     }
     setIsSearchFocused(false);
     searchInputRef.current?.blur();
-  }, []);
+  }, [openImport]);
 
   const resetAllFilters = () => {
     setInputValue('');
@@ -901,25 +951,35 @@ export default function App() {
   return (
     <>
       <div
-        className={`no-print min-h-screen bg-[#FAF9F6] text-[#1C1917] ${
-          mainTab === 'map' ? '' : 'pb-28'
+        className={`no-print bg-[#FAF9F6] text-[#1C1917] ${
+          mainTab === 'map' ? 'flex h-dvh min-h-0 flex-col' : 'min-h-screen pb-28'
         }`}
       >
       {/* Lightweight Feedback Toast */}
       <Toast toast={toast} />
+      {pendingImport && (
+        <Suspense fallback={null}>
+          <ItineraryImport travelers={travelers} initialText={pendingImport.text} lastStop={tripStops.at(-1)}
+            fmt={amount => currency === 'JPY' ? formatJpy(amount) : formatCny(amount, cnyRate)}
+            onClose={() => setPendingImport(undefined)}
+            onConfirm={(stops, days, append) => {
+              pendingImport.afterImport?.();
+              handleSetTripStops(stops, days, append);
+              setPendingImport(undefined);
+              setMainTab('planner');
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}/>
+        </Suspense>
+      )}
       {preview && (
         <RoutePreview
           query={preview}
+          trip={current}
           currency={currency}
           cnyRate={cnyRate}
-          lastStation={STATION_BY_ID[tripStops.at(-1)?.stationId ?? '']}
           onClose={() => setPreview(undefined)}
-          onAdd={(ids) => {
-            const last = tripStops.at(-1);
-            const day = last?.day ?? 1;
-            const next = ids.slice(last?.stationId === ids[0] ? 1 : 0);
-            setTripStops([...tripStops, ...next.map(stationId => ({ stationId, day }))]);
-            if (!last) setTripDays(1);
+          onAdd={next => {
+            editTrip(() => next);
             setPreview(undefined);
             setMainTab('planner');
             window.scrollTo({ top: 0, behavior: 'instant' });
@@ -928,18 +988,20 @@ export default function App() {
       )}
 
       {/* Top Sticky Navbar with Prominent Main Tabs */}
-      <header className="sticky top-0 z-30 border-b border-[#E7E5E0]/95 bg-[#FAF9F6]/92 backdrop-blur-md">
+      <header ref={headerRef} className="sticky top-0 z-30 shrink-0 border-b border-[#E7E5E0]/95 bg-[#FAF9F6]/92 backdrop-blur-md">
         {isOffline && (
           <div className="flex items-center justify-center gap-1.5 bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-950">
             <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#C9402C]" />
-            离线模式 · 已缓存的 {ALL_PASSES.length} 款通票、站点数据与本地行程均可正常查阅与算账
+            {navigator.serviceWorker?.controller
+              ? '离线模式 · 可查通票、看线路和算账，街道底图需联网'
+              : '离线模式 · 缓存尚未就绪，请联网后再刷新'}
           </div>
         )}
         {swUpdateWorker && !isOffline && (
           <div className="flex flex-wrap items-center justify-center gap-2 bg-[#1B365D] px-3 py-1.5 text-[11px] font-semibold text-white">
             <span className="inline-flex items-center gap-1.5">
               <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-              发现新版本 · 刷新即可加载最新通票与站点数据
+              新版本已就绪，更新后将重新加载页面
             </span>
             <button
               type="button"
@@ -1122,13 +1184,14 @@ export default function App() {
       {mainTab === 'map' && (
         <HomeMapView
           onPreviewRoute={setPreview}
+          onImport={openImport}
           currency={currency}
           cnyRate={cnyRate}
           mapPassIds={mapPassIds}
           panelContext={mapPanelContext}
           tripStops={tripStops}
           tripDays={tripDays}
-          fareOverrides={fareOverrides}
+          evaluation={sharedTripEval}
           onAddTripStop={handleAddTripStop}
           onRemoveTripStopAt={handleRemoveTripStopAt}
           onUpdateTripStopDay={handleUpdateTripStopDay}
@@ -1136,6 +1199,7 @@ export default function App() {
           onClearTripStops={handleClearTripStops}
           onSetTripStops={handleSetTripStops}
           onSetTripDays={setTripDays}
+          onUndoTrip={past.length ? undoTrip : undefined}
           onShareTrip={handleShareTrip}
           onExportMarkdown={handleExportMarkdown}
           onPrintItinerary={handlePrintItinerary}
@@ -1215,6 +1279,7 @@ export default function App() {
                       }
                     }}
                     onKeyDown={handleSearchKeyDown}
+                    onPaste={e => preserveTripRows(e, setInputValue)}
                     placeholder={
                       activeScenario
                         ? '输入关键词后按 Enter 进一步筛选…'
@@ -1284,8 +1349,8 @@ export default function App() {
                               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#1B365D]/10 text-[#1B365D]">
                                 <Search className="h-3.5 w-3.5" />
                               </span>
-                              <div className="min-w-0 text-sm">
-                                <span className="text-[#57534E]">{routeSuggestion ? '比价 ' : '搜索 '}</span>
+                              <div className="min-w-0 truncate text-sm">
+                                <span className="text-[#57534E]">{bulkInput ? '按天导入 ' : routeSuggestion ? '比价 ' : '搜索 '}</span>
                                 <strong className="font-bold text-[#1C1917]">
                                   “{inputValue.trim()}”
                                 </strong>
@@ -1293,7 +1358,7 @@ export default function App() {
                               </div>
                             </div>
                             <span className="shrink-0 rounded-full bg-[#FAF9F6] px-2.5 py-0.5 text-xs font-semibold text-[#1B365D] ring-1 ring-inset ring-[#E7E5E0]">
-                              {routeSuggestion ? '查看路线' : '共 ' + autocompleteMatchCount + ' 款'} · 回车确认
+                              {bulkInput ? '多日行程' : routeSuggestion ? '查看路线' : '共 ' + autocompleteMatchCount + ' 款'} · 回车确认
                             </span>
                           </button>
 
@@ -1346,7 +1411,7 @@ export default function App() {
                             </div>
                           )}
 
-                          <div className="mt-2 border-t border-[#F1EFEA] pt-2">
+                          {!bulkInput && !routeSuggestion && <div className="mt-2 border-t border-[#F1EFEA] pt-2">
                             <div className="flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-[#78716C]">
                               <span>相关通票直达（点选直接看详情）</span>
                               <span className="text-[10px] font-normal text-[#A8A29E]">
@@ -1412,7 +1477,7 @@ export default function App() {
                                 })}
                               </div>
                             )}
-                          </div>
+                          </div>}
                         </div>
                       ) : (
                         <div className="p-3">
@@ -1497,7 +1562,7 @@ export default function App() {
           </section>
 
           {/* Region Underline Tabs */}
-          <div className="sticky top-14 z-20 border-b border-[#E7E5E0] bg-[#FAF9F6]/95 backdrop-blur-md">
+          <div className="sticky top-[var(--header-height,57px)] z-20 border-b border-[#E7E5E0] bg-[#FAF9F6]/95 backdrop-blur-md">
             <div className="no-scrollbar mx-auto flex max-w-7xl items-center gap-0.5 overflow-x-auto px-4 pr-8 [mask-image:linear-gradient(to_right,black_92%,transparent)] sm:px-6 xl:pr-6 xl:[mask-image:none]">
               <button
                 type="button"
@@ -1797,15 +1862,29 @@ export default function App() {
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[#D6D3CD] bg-white py-20 text-center"
+                  className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[#D6D3CD] bg-white px-3 py-8 text-center"
                 >
                   <TrainFront className="h-10 w-10 text-[#D6D3CD]" />
                   <h3 className="mt-3 text-base font-bold text-[#1C1917]">
-                    没有找到完全匹配的通票
+                    {noStationPass && committedPlace ? `「${shortName(committedPlace)}」暂无关联通票` : '没有找到完全匹配的通票'}
                   </h3>
                   <p className="mt-1 max-w-md text-xs text-[#78716C]">
-                    可尝试切换区域或清空部分筛选条件，或改搜核心城市与线路名。
+                    {noStationPass ? '可以在地图上选择出发地，查询单程或往返费用。'
+                      : '可尝试切换区域或清空部分筛选条件，或改搜核心城市与线路名。'}
                   </p>
+                  {committedPlace && (
+                    <div className="mt-4 w-full max-w-md">
+                      <AccessOptions travelers={travelers} target={committedPlace} currency={currency} cnyRate={cnyRate} onPreviewRoute={setPreview} />
+                      <button type="button" onClick={() => {
+                        setMapPassIds([]);
+                        setMapPanelContext({ kind: 'station', stationId: committedPlace.id });
+                        setMainTab('map');
+                        window.scrollTo({ top: 0 });
+                      }} className="mt-3 inline-flex items-center gap-1 rounded-full px-4 py-2 text-xs font-bold text-[#1B365D] transition hover:bg-stone-100">
+                        <MapPin size={14} />在地图查看{shortName(committedPlace)}
+                      </button>
+                    </div>
+                  )}
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.96 }}
@@ -1890,6 +1969,7 @@ export default function App() {
           >
             <TripSavingsView
               onPreviewRoute={setPreview}
+              onImport={openImport}
               currency={currency}
               cnyRate={cnyRate}
               fxUpdatedLabel={fxUpdatedLabel}
@@ -1897,7 +1977,8 @@ export default function App() {
               onRefreshFxRate={handleRefreshFxRate}
               tripStops={tripStops}
               tripDays={tripDays}
-              fareOverrides={fareOverrides}
+              evaluation={sharedTripEval}
+              onTravelersChange={travelers => editTrip(trip => ({ ...trip, travelers }))}
               savedDrafts={savedDrafts}
               onSaveDraft={handleSaveTripDraft}
               onLoadDraft={handleLoadTripDraft}
@@ -1911,6 +1992,7 @@ export default function App() {
               onClearTripStops={handleClearTripStops}
               onSetTripStops={handleSetTripStops}
               onSetTripDays={setTripDays}
+              onUndoTrip={past.length ? undoTrip : undefined}
               onShareTrip={handleShareTrip}
               onExportMarkdown={handleExportMarkdown}
               onPrintItinerary={handlePrintItinerary}

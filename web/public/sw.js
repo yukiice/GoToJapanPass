@@ -1,92 +1,53 @@
-const CACHE_NAME = 'gtjp-pwa-v3';
+// The production build prepends an immutable release id and a list of every
+// emitted chunk, including the planner, dialogs, styles and MapLibre worker.
+const PREFIX = 'gtjp-pwa-v4:' + self.registration.scope + ':';
+const CACHE_NAME = PREFIX + (self.GTJP_RELEASE || 'local');
+const INDEX = new URL('./index.html', self.registration.scope).href;
+const ASSETS = new Set((self.GTJP_FILES || []).map(file => new URL(file, self.registration.scope).href));
 
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
+self.addEventListener('message', event => {
+  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
 });
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(['./', './index.html', './icon.svg', './manifest.webmanifest']))
-      .catch(() => undefined)
-  );
-  // First-time install activates immediately; subsequent updates wait for user confirmation banner
-  if (!self.registration.active) {
-    self.skipWaiting();
-  }
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    // Fail installation on a partial download. The previous working release
+    // must remain in control until all entry points can open offline.
+    await cache.addAll([INDEX, ...ASSETS].map(url => new Request(url, { cache: 'reload' })));
+    if (!self.registration.active) await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-      )
-    )
-  );
-  self.clients.claim();
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith(PREFIX) && key !== CACHE_NAME)
+      .map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', (event) => {
+self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
-
   const url = new URL(request.url);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  const navigation = request.mode === 'navigate' &&
+    (url.pathname === new URL(self.registration.scope).pathname || url.pathname === new URL(INDEX).pathname);
 
-  // Network-first for HTML navigation so fresh deploys update immediately, with offline fallback
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match('./index.html'))
-    );
-    return;
-  }
-
-  // Same-origin static assets (JS/CSS/SVG/Worker): cache-first with background refresh
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const fetched = fetch(request)
-          .then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((c) => c.put(request, copy));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || fetched;
-      })
-    );
-    return;
-  }
-
-  // Carto basemap styles & tiles: stale-while-revalidate so recently viewed Japan map stays browsable offline
-  if (url.hostname.includes('cartocdn.com')) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const fetched = fetch(request)
-          .then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((c) => c.put(request, copy));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || fetched;
-      })
-    );
-  }
+  // Serve one coherent release. Registration checks for a new worker on every
+  // visit. Never store shared trip query strings or fetch a newer HTML shell
+  // while an older worker is controlling the page.
+  // Street tiles use the browser HTTP cache. The offline map draws local
+  // station and corridor data, so there is no need to retain every tile.
+  if (url.origin !== self.location.origin || (!navigation && !ASSETS.has(url.href))) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const key = navigation ? INDEX : url.href;
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    const response = await fetch(key);
+    if (response.ok) await cache.put(key, response.clone()).catch(() => {});
+    return response;
+  })());
 });

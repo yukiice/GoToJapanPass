@@ -4,6 +4,11 @@ import type { MapStation } from '../map-topology';
  * 中国（山阴山阳）+ 四国 + 九州 + 冲绳精细车站与景区重点站库（135 站）
  */
 export const STATIONS_WEST_SOUTH: MapStation[] = [
+  { id: 'hiroshima-port', name: '广岛港（宇品码头）', jaName: '広島港・宇品', region: 'chugoku', coords: [132.45748, 34.35211], tier: 2, aliases: ['宇品港', '宇品码头'] },
+  { id: 'matsuyama-port', name: '松山观光港（往广岛）', jaName: '松山観光港', region: 'shikoku', coords: [132.70447, 33.88835], tier: 2, aliases: ['松山港'] },
+  { id: 'shin-tosu', name: '新鸟栖（九州新干线换乘）', jaName: '新鳥栖', region: 'kyushu', coords: [130.49104, 33.37053], tier: 3 },
+  { id: 'shin-omura', name: '新大村（西九州新干线）', jaName: '新大村', region: 'kyushu', coords: [129.95713, 32.93303], tier: 3 },
+  { id: 'higo-ozu', name: '肥后大津（阿苏方向换乘）', jaName: '肥後大津', region: 'kyushu', coords: [130.86631, 32.87749], tier: 3 },
   // ==================== 中国（山阴山阳 34 站） ====================
   { id: 'tottori', name: '鸟取（鸟取沙丘 / 沙之美术馆）', jaName: '鳥取・鳥取砂丘', region: 'chugoku', coords: [134.226, 35.494], tier: 2, spotType: 'scenic', aliases: ['鸟取沙丘', '浦富海岸', '白兔神社'] },
   { id: 'kurayoshi', name: '仓吉（白壁土藏群 / 三朝温泉口）', jaName: '倉吉', region: 'chugoku', coords: [133.849, 35.456], tier: 3, spotType: 'onsen', aliases: ['三朝温泉'] },
@@ -26,7 +31,7 @@ export const STATIONS_WEST_SOUTH: MapStation[] = [
   { id: 'fukuyama', name: '福山（鞆之浦·崖上的波妞取景地）', jaName: '福山・鞆の浦', region: 'chugoku', coords: [133.362, 34.489], tier: 2, spotType: 'scenic', aliases: ['鞆之浦', '波妞'] },
   { id: 'onomichi', name: '尾道（千光寺缆车 / 猫之细道 / 岛波海道）', jaName: '尾道・千光寺', region: 'chugoku', coords: [133.194, 34.405], tier: 2, spotType: 'scenic', aliases: ['岛波海道', '千光寺', '猫之细道', '耕三寺'] },
   { id: 'mihara', name: '三原', jaName: '三原', region: 'chugoku', coords: [133.083, 34.400], tier: 3 },
-  { id: 'tadanoumi', name: '忠海（大久野岛·兔子岛渡轮）', jaName: '忠海・大久野島', region: 'chugoku', coords: [132.992, 34.342], tier: 2, spotType: 'scenic', aliases: ['大久野岛', '兔子岛'] },
+  { id: 'tadanoumi', name: '忠海（大久野岛·兔子岛渡轮）', jaName: '忠海・忠海港', region: 'chugoku', coords: [132.992, 34.342], tier: 2, spotType: 'scenic', aliases: ['大久野岛', '兔子岛'] },
   { id: 'takehara', name: '竹原（安艺小京都老街）', jaName: '竹原', region: 'chugoku', coords: [132.910, 34.339], tier: 3, spotType: 'scenic' },
   { id: 'kure', name: '吴市（大和战舰博物馆）', jaName: '呉・大和ミュージアム', region: 'chugoku', coords: [132.559, 34.244], tier: 3, spotType: 'scenic', aliases: ['大和博物馆'] },
   { id: 'hiroshima', name: '广岛（原爆圆顶馆 / 和平纪念公园 / 缩景园）', jaName: '広島', region: 'chugoku', coords: [132.475, 34.398], tier: 1, aliases: ['原爆圆顶', '和平纪念公园', '广岛城'] },
@@ -73,7 +78,7 @@ export const STATIONS_WEST_SOUTH: MapStation[] = [
   { id: 'itoshima', name: '筑前前原（糸岛夫妻岩 / 海上秋千口）', jaName: '筑前前原・糸島口', region: 'kyushu', coords: [130.199, 33.556], tier: 2, spotType: 'scenic', aliases: ['糸岛', '樱井二见浦', '白色鸟居'] },
   { id: 'futsukaichi', name: '二日市（二日市温泉）', jaName: '二日市', region: 'kyushu', coords: [130.517, 33.496], tier: 3, spotType: 'onsen' },
   { id: 'dazaifu', name: '太宰府（太宰府天满宫 / 隈研吾星巴克）', jaName: '太宰府天満宮', region: 'kyushu', coords: [130.531, 33.519], tier: 2, spotType: 'shrine', aliases: ['太宰府天满宫', '九州国立博物馆'] },
-  { id: 'tosu', name: '鸟栖 / 新鸟栖（鸟栖奥特莱斯）', jaName: '鳥栖・新鳥栖', region: 'kyushu', coords: [130.519, 33.373], tier: 3, aliases: ['鸟栖奥特莱斯'] },
+  { id: 'tosu', name: '鸟栖（鸟栖奥特莱斯）', jaName: '鳥栖', region: 'kyushu', coords: [130.519, 33.373], tier: 3, aliases: ['鸟栖奥特莱斯'] },
   { id: 'kurume', name: '久留米（豚骨拉面发源地）', jaName: '久留米', region: 'kyushu', coords: [130.501, 33.320], tier: 3 },
   { id: 'yanagawa', name: '柳川（水乡摇橹船 / 鳗鱼饭）', jaName: '西鉄柳川', region: 'kyushu', coords: [130.415, 33.164], tier: 2, spotType: 'scenic', aliases: ['柳川游船'] },
   { id: 'karatsu', name: '唐津（唐津城 / 虹之松原 / 呼子朝市）', jaName: '唐津', region: 'kyushu', coords: [129.968, 33.446], tier: 3, spotType: 'scenic', aliases: ['呼子乌贼'] },
