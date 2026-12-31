@@ -1,3 +1,4 @@
+import { LOCAL_SERVICES } from '../data/travel-options';
 import { buildLegsFromStopSequence, evaluateCustomStationTrip, routeStopIds } from '../data/station-trip-engine';
 import type { TripState } from './trip-edit';
 
@@ -5,19 +6,21 @@ import type { TripState } from './trip-edit';
 // A transfer belongs to the journey's departure day, including at the start
 // of the return journey. The previous stop is already present on append.
 export function previewRouteChange(
-  trip: TripState, from: string, to: string, append: boolean, departure: number, returning?: number, transferFare?: number, local = false
+  trip: TripState, from: string, to: string, append: boolean, departure: number, returning?: number, transferFare?: number, local = false, path?: string[]
 ) {
   const last = append ? trip.stops.at(-1) : undefined;
   const day = Math.min(21, Math.max(last?.day ?? 1, departure));
   const end = returning === undefined ? day : Math.min(21, Math.max(day, returning));
-  const ids = routeStopIds(from, to, returning !== undefined);
+  const outbound = path ?? routeStopIds(from, to);
+  const ids = returning !== undefined ? [...outbound, ...outbound.slice(0, -1).reverse()] : outbound;
   const turn = ids.indexOf(to);
-  const route = ids.map((stationId, i) => ({ stationId, day: i > turn ? end : day, ...(local && i ? { local: true } : {}) }));
+  const route = ids.map((stationId, i) => ({ stationId, day: i > turn ? end : day, ...(local && i && LOCAL_SERVICES[[ids[i - 1], stationId].sort().join('|')] ? { local: true } : {}) }));
   const routeLegs = buildLegsFromStopSequence(route);
-  const quote = evaluateCustomStationTrip(routeLegs, end, trip.travelers, trip.startDate);
+  const quote = evaluateCustomStationTrip(routeLegs, end, trip.travelers, trip.startDate, trip.preferences);
   const connection = last && last.stationId !== from ? routeStopIds(last.stationId, from) : [];
   const bridge = connection.slice(1, -1).map(stationId => ({ stationId, day }));
   const next: TripState = {
+    preferences: trip.preferences,
     startDate: trip.startDate,
     travelers: trip.travelers,
     stops: last ? [...trip.stops, ...bridge, ...route.slice(last.stationId === from ? 1 : 0)] : route,
@@ -36,6 +39,6 @@ export function previewRouteChange(
     next.fareOverrides = { ...next.fareOverrides, [transfer.id]: transferFare };
     legs[start] = { ...transfer, isCustomFare: true, oneWayJpy: transferFare };
   }
-  const combined = evaluateCustomStationTrip(legs, next.tripDays, next.travelers, next.startDate);
+  const combined = evaluateCustomStationTrip(legs, next.tripDays, next.travelers, next.startDate, next.preferences);
   return { ids, quote, next, combined, connectionLegs: legs.slice(start, start + length) };
 }

@@ -1,7 +1,9 @@
+import type { TripPreferences } from '../data/trip-preferences';
 import type { Travelers } from '../data/travelers';
 import type { TripStop } from '../data/station-trip-engine';
 
 export interface TripState {
+  preferences?: TripPreferences;
   startDate?: string;
   travelers: Travelers;
   stops: TripStop[];

@@ -1,3 +1,4 @@
+import { OSAKA_LINES } from './osaka-zones';
 import { ALL_PASSES } from './index';
 import { CORRIDOR_BY_ID, STATION_BY_ID } from './map-topology';
 import type { PassItem } from '../types/pass';
@@ -132,7 +133,7 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
       'shink-kyushu-south',
     ],
     surcharge: ['jr-aoimori'],
-    excludedWarning: ['metro-tokyo-core', 'metro-osaka'],
+    excludedWarning: ['metro-tokyo-core', ...OSAKA_LINES],
     excludedNote: '全国版 JR Pass 不含任何城市地铁与私铁；东海道/山阳/九州新干线搭 Nozomi/Mizuho 需另购专用追加券（Hikari/Sakura 等全包）',
   },
   'hokuriku-arch-pass': {
@@ -866,8 +867,7 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
   // ==================== 关西 / 中部 / 广岛 / 九州 / 冲绳非 JR（19 款） ====================
   'kansai-railway-pass-lite': {
     included: [
-      'metro-osaka',
-      'metro-osaka-detail',
+      ...OSAKA_LINES,
       'private-osaka-monorail',
       'private-hankyu',
       'private-hankyu-takarazuka',
@@ -912,7 +912,7 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
   'nankai-all-line-2day': {
     included: ['private-nankai-detail'],
     surcharge: ['private-nankai-airport', 'private-nankai-koyasan'],
-    excludedWarning: ['jrw-haruka', 'metro-osaka'],
+    excludedWarning: ['jrw-haruka', ...OSAKA_LINES],
     excludedNote: '南海全线普通/急行免费，搭特急 Rapi:t / Koya 需另购特急券',
   },
   'nankai-koyasan-pass': {
@@ -931,14 +931,14 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
     excludedNote: '串联神户私铁 + 六甲缆车/空中缆车 + 有马温泉泡汤券',
   },
   'osaka-amazing-pass': {
-    included: ['metro-osaka', 'metro-osaka-detail', 'private-osaka-monorail', 'private-hankyu', 'private-hanshin', 'private-keihan'],
+    included: [...OSAKA_LINES, 'osaka-yumeshima', 'private-hankyu', 'private-hanshin', 'private-keihan'],
     excludedWarning: ['jrw-kansai-core'],
     excludedNote: '含大阪地铁/巴士 + 大阪市内私铁段 + 约 40 景点免费，不含 JR 大阪环状线',
   },
   'osaka-metro-enjoy-eco': {
-    included: ['metro-osaka', 'metro-osaka-detail'],
-    excludedWarning: ['jrw-kansai-core'],
-    excludedNote: '覆盖 Osaka Metro 全 9 线 + 大阪市营巴士，不含 JR',
+    included: [...OSAKA_LINES],
+    excludedWarning: ['jrw-kansai-core', 'osaka-yumeshima'],
+    excludedNote: 'Enjoy Eco 不含梦洲站、JR 及部分指定巴士线路',
   },
   'kyoto-subway-bus-1day': {
     included: ['metro-kyoto', 'subway-kyoto-detail'],
@@ -972,7 +972,7 @@ export const PASS_MAP_COVERAGE: Record<string, PassMapCoverage> = {
     excludedNote: '九州全境高速与路线巴士通票（补齐黑川温泉、高千穗峡等无铁路景区），不含 JR',
   },
   'nishitetsu-dazaifu-yanagawa': {
-    included: ['private-nishitetsu'],
+    included: ['private-nishitetsu', 'private-nishitetsu-detail'],
     excludedWarning: ['jrk-fukuoka-wide'],
     excludedNote: '含西铁福冈天神↔太宰府↔柳川往返及柳川游船',
   },
@@ -1045,7 +1045,7 @@ export function getPassesCoveringStation(stationId: string): StationPassHit[] {
 
   for (const pass of ALL_PASSES) {
     const cov = PASS_MAP_COVERAGE[pass.id];
-    if (!cov) continue;
+    if (!cov || pass.archived) continue;
     if (pass.id === 'fukuoka-subway-day' && stationId === 'momochihama') continue;
     if (pass.id === 'odakyu-enoshima-kamakura' && ['odawara', 'hakone-yumoto'].includes(stationId)) continue;
     if (pass.variants.some(v => v.airportDestinations)) {

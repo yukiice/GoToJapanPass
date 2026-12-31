@@ -23,8 +23,8 @@ try {
 
   // 1. Core counts
   assert(data.ALL_PASSES.length === 84, `Expected 84 passes, got ${data.ALL_PASSES.length}`);
-  assert(topo.MAP_STATIONS.length === 784, `Expected 784 stations, got ${topo.MAP_STATIONS.length}`);
-  assert(topo.MAP_CORRIDORS.length === 264, `Expected 264 corridors, got ${topo.MAP_CORRIDORS.length}`);
+  assert(topo.MAP_STATIONS.length === 814, `Expected 814 stations, got ${topo.MAP_STATIONS.length}`);
+  assert(topo.MAP_CORRIDORS.length === 273, `Expected 273 corridors, got ${topo.MAP_CORRIDORS.length}`);
 
   // 2. Duplicate station IDs, broken corridor refs, orphan stations
   const stationIds = new Set();
@@ -229,6 +229,7 @@ try {
       'No direct ticket or onward connection for ' + st.id);
   }
   const pairs = Object.entries(engine.EXACT_FARE_ANCHORS);
+  assert(pairs.length >= 2000, 'Fixed fare coverage declined');
   for (const [key, fare] of pairs) {
     const [a, b] = key.split('|');
     assert(a < b, 'Unsorted fare key ' + key);
@@ -314,7 +315,7 @@ try {
     !calendar.readTime('24:00') && calendar.travelDate('2026-12-31', 2) === '2027-01-01' &&
     calendar.discountDay('sapporo-subway-day', '2026-12-30') &&
     calendar.dayInfo('2026-09-22').holiday, 'Invalid date or holiday handling');
-  assert(Object.keys(LOCAL_SERVICES).length >= 8, 'Missing service comparisons');
+  assert(Object.keys(LOCAL_SERVICES).length >= 12, 'Missing service comparisons');
   for (const [pair, local] of Object.entries(LOCAL_SERVICES)) {
     const [a, b] = pair.split('|');
     for (const [from, to] of [[a, b], [b, a]]) {
@@ -336,6 +337,67 @@ try {
     }
   }
   const presetLegs = id => engine.buildLegsFromStopSequence(engine.MAP_STOP_PRESETS.find(p => p.id === id).stops);
+  const { composeTrip, cities, sampleTrip, interests } = await server.ssrLoadModule('/src/data/trip-composer.ts');
+  const { readPreferences } = await server.ssrLoadModule('/src/data/trip-preferences.ts');
+  const { perkEstimate, scheduleWarnings } = await server.ssrLoadModule('/src/data/trip-insights.ts');
+  const heldTicket = (id, day = 1, time) => ({ id, day, time, variant: data.ALL_PASSES.find(p => p.id === id).variants[0].label });
+  const heldJR = heldTicket('jr-pass-national');
+  const withTicket = (legs, held = heldJR, visitor) =>
+    engine.evaluateCustomStationTrip(legs, 2, undefined, undefined, { held, visitor });
+  const priced = (a,b) => engine.buildLegsFromStopSequence(engine.routeStopIds(a,b));
+  const journey = priced('kyoto','namba');
+  assert(engine.routeChoices('kyoto','namba').map(r => trip(r.ids).cashTotalJpy).join() === '820,870' &&
+    engine.routeStopIds('namba','kyoto',true).join() === 'namba,osaka,kyoto,osaka,namba' &&
+    withTicket(journey).bestPlan?.totalCostJpy === 240 && !withTicket(journey,heldTicket('jr-pass-national',2)).bestPlan &&
+    !withTicket(journey,heldJR,'resident').bestPlan, 'Interchanges, held pass or visitor restrictions');
+  assert(!readPreferences({ visitor:'unrestricted', held: heldJR }).held &&
+    !readPreferences({ held:{...heldJR,day:0} }).held && !readPreferences({ held:{...heldJR,variant:'bad'} }).held &&
+    !readPreferences({ held:heldTicket('kansai-railway-pass-lite') }).held, 'Invalid preferences accepted');
+  const hakoneTicket = heldTicket('odakyu-hakone-freepass');
+  assert(withTicket(priced('shinjuku','hakone-yumoto'), hakoneTicket).bestPlan?.totalCostJpy === 1200 &&
+    withTicket([engine.buildCustomStationLeg('shinjuku','hakone-yumoto',1,1,true)], hakoneTicket).bestPlan?.totalCostJpy === 0 &&
+    withTicket(priced('odawara','hakone-yumoto'), hakoneTicket).bestPlan?.totalCostJpy === 0, 'Held Hakone regional travel');
+  const heldClock = time => withTicket(presetLegs('nagoya-subway').map(l => ({...l, day:2, time})),
+    heldTicket('nagoya-subway-24h',1,'09:00'));
+  assert(heldClock('08:59').bestPlan?.totalCostJpy === 0 && !heldClock('09:00').bestPlan, 'Held ticket exact expiration');
+  const bay = priced('osaka','yumeshima');
+  assert(bay[0].oneWayJpy === 430 && engine.childFare(bay[0]) === 220 &&
+    withTicket(bay,heldTicket('osaka-amazing-pass')).bestPlan?.totalCostJpy === 0 &&
+    !trip(['osaka','yumeshima']).singlePlans.some(p => p.id === 'osaka-metro-enjoy-eco') &&
+    withTicket(priced('osaka','namba'),heldTicket('osaka-amazing-pass')).bestPlan?.totalCostJpy === 0,
+    'Yumeshima supplement or ticket exclusions');
+  assert(priced('kyoto','kurama').map(l => l.oneWayJpy).join() === '150,300,470' &&
+    priced('kyoto','ohara')[0].modeLabel.includes('巴士') &&
+    priced('shin-osaka','banpaku').map(l => l.oneWayJpy).join() === '290,250', 'New Kansai connections');
+  const gift = 'osaka-amazing-pass';
+  const name = perks.getPassPerks(gift).perks[0].name;
+  const chosen = engine.evaluateCustomStationTrip(bay, 1, family, undefined,
+    readPreferences({held:heldTicket(gift), perks:{id:gift, names:[name,name,'unknown']}}));
+  assert(chosen.bestPlan?.totalCostJpy === 220 && perkEstimate(chosen)?.bonus === 2000 &&
+    perkEstimate(chosen)?.saving === 2430 && chosen.bestPlan.savingJpy === 430, 'Child fare or duplicate benefits');
+  const { buildItineraryMarkdown: renderGuide } = await server.ssrLoadModule('/src/utils/trip-export.ts');
+  const heldGuide = held => renderGuide({stops: engine.routeStopIds('kyoto','namba').map(stationId=>({stationId,day:1})),
+    tripDays: 2, evaluation: withTicket(journey, held), currency:'JPY', cnyRate:4.8});
+  assert(heldGuide(heldJR).includes('全程另付**：¥240') &&
+    heldGuide(heldTicket('jr-pass-national',2)).includes('全程另付 ¥820'), 'Purchased pass export');
+  const warningTest = time => scheduleWarnings([{...journey[0],time:'10:00'}, {...journey[1],time}]).join();
+  assert(warningTest('10:20').includes('早 8 分钟') && warningTest('10:30').includes('2 分钟换乘') &&
+    !warningTest('10:38') && warningTest('22:15').includes('末班'), 'Departure warnings');
+  const plan = composeTrip(sampleTrip);
+  assert(plan.days === 6 && !plan.notes.length && plan.stops.at(-1).stationId === 'kix' &&
+    plan.stops.find(s => s.stationId === 'usj').day === 2 && plan.stops.find(s => s.stationId === 'arashiyama').day === 5 &&
+    trip(plan.stops.map(s=>s.stationId)).cashTotalJpy === 7510, 'Kansai itinerary generation');
+  for (const city of cities) for (const theme of interests) {
+    const t = composeTrip(city + '七天，' + theme);
+    assert(t.days === 7 && t.stops.every((s,i) => topo.STATION_BY_ID[s.stationId] &&
+      (!i || s.day >= t.stops[i-1].day && s.stationId !== t.stops[i-1].stationId)) &&
+      engine.buildLegsFromStopSequence(t.stops).every(l => l.sourceUrl && l.routeSteps.length), 'Generated route for ' + city + theme);
+  }
+  assert(!composeTrip('大阪二十一晚').stops.length && composeTrip('京都一天，奈良、岚山、未知地点').notes.length === 2 &&
+    composeTrip('东京1天，亲子').stops.some(s=>s.stationId==='maihama'), 'Trip length, unknown places or interests');
+  const editedRoute = priced('kyoto','namba');
+  editedRoute[0].routeSteps[0].length = 0;
+  assert(priced('kyoto','namba')[0].routeSteps[0].length > 0, 'Cached route was mutated by a caller');
   const overnight = time => engine.evaluateCustomStationTrip(presetLegs('nagoya-subway').map((leg, i) =>
     ({ ...leg, day: i < 2 ? 1 : 2, time: i < 2 ? '09:00' : time })), 2);
   assert(overnight('08:59').bestPlan?.totalCostJpy === 760 && !overnight('09:00').bestPlan &&
@@ -543,7 +605,7 @@ try {
     const invalid = storage.parseShareStateFromUrl();
     assert(invalid.travelers.adults === 1 && !invalid.travelers.children && invalid.stops[1].day === 3 &&
       invalid.tripDays === 3, 'Invalid URL dates or headcount');
-    const dated = { ...edited, startDate: '2027-01-11', fareOverrides: {}, stops: [
+    const dated = { ...edited, preferences:{visitor:'visitor',held:hakoneTicket,perks:{id:hakoneTicket.id,names:['船票']}}, startDate: '2027-01-11', fareOverrides: {}, stops: [
       { stationId: 'shinjuku', day: 1 }, { stationId: 'hakone-yumoto', day: 1, time: '08:30', local: true },
     ] };
     window.location = new URL(storage.buildShareTripUrl(dated));
@@ -551,6 +613,7 @@ try {
       storage.savePersistedTripState(dated), 'Storing trip with date failed');
     for (const value of [storage.parseShareStateFromUrl(), storage.loadPersistedTripState(), storage.loadSavedDrafts()[0]]) {
       const leg = engine.buildLegsFromStopSequence(value.stops)[0];
+      assert(value.preferences?.held?.variant === hakoneTicket.variant && value.preferences?.perks.names[0] === '船票', 'Lost trip preferences');
       assert(value.startDate === dated.startDate && leg.time === '08:30' && leg.local && leg.oneWayJpy === 1270,
         'Date, departure time or service lost during round trip');
     }

@@ -1,6 +1,9 @@
+import { TripComposer } from './TripComposer';
+import { TripBudget, PerkBudget } from './TripBudget';
+import type { TripPreferences } from '../data/trip-preferences';
 import { dayInfo, readDate, readTime, travelDate } from '../data/trip-calendar';
 import { TripDrafts } from './TripDrafts';
-import { SOLO, partyFare, travelersLabel, type Travelers } from '../data/travelers';
+import { SOLO, travelersLabel, type Travelers } from '../data/travelers';
 import { looksLikeItinerary, preserveTripRows } from '../utils/itinerary-input';
 import { findPlaces, parseRoute, shortName, type RouteQuery } from '../data/place-search';
 import { useEffect, useMemo, useState } from 'react';
@@ -90,6 +93,7 @@ interface TripSavingsViewProps {
   tripStops: TripStop[];
   tripDays: number;
   evaluation: CustomTripEvaluation;
+  onPreferences: (value: TripPreferences) => void;
   onStartDate: (date?: string) => void;
   onRideTime: (index: number, time?: string) => void;
   onTravelersChange: (next: Travelers) => void;
@@ -137,7 +141,7 @@ export function TripSavingsView({
   tripStops,
   tripDays,
   evaluation: stationEval,
-  onStartDate, onRideTime,
+  onPreferences, onStartDate, onRideTime,
   onTravelersChange,
   savedDrafts,
   onSaveDraft,
@@ -236,8 +240,8 @@ export function TripSavingsView({
 
   // Classic 33-leg evaluation
   const classicEval = useMemo(
-    () => evaluateTripSavings(selectedLegs, classicDays, travelers),
-    [selectedLegs, classicDays, travelers]
+    () => evaluateTripSavings(selectedLegs, classicDays, travelers, stationEval.preferences.visitor),
+    [selectedLegs, classicDays, travelers, stationEval.preferences.visitor]
   );
 
   const catalogForTab = useMemo(() => {
@@ -311,6 +315,7 @@ export function TripSavingsView({
   const dayShare = (cash: number) => groupCashTotalJpy ? cash / groupCashTotalJpy * 100 : 0;
   const stationBestPlan = stationEval.bestPlan;
   const bestPlan = activeEval.bestPlan;
+  const held = isStationsMode && stationEval.preferences.held;
   const usesEstimatedFare = stationLegs.some((leg, i) =>
     !leg.isCustomFare && leg.fareSource === 'estimate' &&
     stationBestPlan && stationBestPlan.legBreakdown[i].status !== 'uncovered');
@@ -400,7 +405,7 @@ export function TripSavingsView({
               {bestPlan.passes.map(pass => pass.name).join(' + ')}
             </span>}
             <span className="mt-1 block text-sm font-bold">
-              {pendingFares ? pendingFares + ' 段待补价 · 已知 ' + fmt(groupCashTotalJpy) : bestSavesMoney && bestPlan ? '用券 ' + fmt(bestPlan.totalCostJpy) + ' · 单买 ' + fmt(groupCashTotalJpy) : '建议单买 · ' + fmt(groupCashTotalJpy)}
+              {pendingFares ? pendingFares + ' 段待补价 · 已知 ' + fmt(groupCashTotalJpy) : held ? '已购通票 · 另付 ' + fmt(bestPlan?.totalCostJpy ?? groupCashTotalJpy) : bestSavesMoney && bestPlan ? '用券 ' + fmt(bestPlan.totalCostJpy) + ' · 单买 ' + fmt(groupCashTotalJpy) : '建议单买 · ' + fmt(groupCashTotalJpy)}
             </span>
           </span>
           <span className="shrink-0 text-right text-xs">
@@ -578,11 +583,13 @@ export function TripSavingsView({
         </div>
       </div>
 
+      {!isStationsMode && stationEval.preferences.held && <p className="text-xs text-amber-800">热门干线快算按新购票种比较。切回自由行程可查看已购通票的另付金额。</p>}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* LEFT COLUMN (7 cols) */}
         <div className="min-w-0 space-y-4 lg:col-span-7">
           {isStationsMode ? (
             <>
+              <TripBudget evaluation={stationEval} onChange={onPreferences} fmt={fmt} />
               {missingLeg && <section role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
                 <strong>{missingLeg.fromName} → {missingLeg.toName} 暂无票价</strong>
                 <p className="mt-1 text-xs leading-relaxed">有 {pendingFares} 段交通需自行安排。补齐后再比较全程费用，已另行支付可填 0。车程不含自理段。</p>
@@ -716,6 +723,11 @@ export function TripSavingsView({
                   )}
                 </div>
 
+                <TripComposer current={stationEval} replace={!!tripStops.length} fmt={fmt} apply={(stops, days) => {
+                  clearSelection();
+                  setActivePresetId('');
+                  onSetTripStops(stops, days);
+                }}/>
                 {/* 1-Click Scenic Multi-Stop Presets */}
                 <div className="mt-4 border-t border-[#F1EFEA] pt-3.5">
                   <button type="button" aria-expanded={showPresets} onClick={() => setShowPresets(v => !v)}
@@ -825,6 +837,10 @@ export function TripSavingsView({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
+                    {!!stationLegs.length && <button type="button" onClick={() => onViewTripPlanOnMap([])}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#1B365D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#274D7F]">
+                      <MapIcon size={14}/>分天看地图
+                    </button>}
                     {stationEval.totalDurationMinutes > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF9F6] px-2.5 py-0.5 text-[11px] font-semibold text-[#57534E] ring-1 ring-inset ring-[#E7E5E0]">
                         <Clock className="h-3 w-3 text-[#1B365D]" />
@@ -1623,6 +1639,7 @@ export function TripSavingsView({
 
         {/* RIGHT COLUMN: Real-Time Verdict & Ranked Pass Recommendations (5 cols) */}
         <div id="trip-verdict" className="min-w-0 scroll-mt-44 space-y-4 lg:col-span-5">
+          {isStationsMode && <PerkBudget evaluation={stationEval} onChange={onPreferences} fmt={fmt} />}
           <section className="overflow-hidden rounded-2xl border border-[#E7E5E0] bg-white shadow-[0_6px_24px_-10px_rgba(27,54,93,0.16)]">
             <div className="bg-[#1B365D] px-5 py-4 text-white">
               <div className="flex items-center justify-between">
@@ -1662,7 +1679,7 @@ export function TripSavingsView({
                 </div>
               ) : bestSavesMoney && bestPlan ? (
                 <div className="mt-3">
-                  <div className="text-xs text-white/75">推荐方案</div>
+                  <div className="text-xs text-white/75">{held ? '已购通票 · 仅计算另付费用' : '推荐方案'}</div>
                   <div className="mt-1 text-lg font-extrabold leading-snug">
                     {bestPlan.passes.map((p) => p.name).join(' + ')}
                   </div>
@@ -1684,7 +1701,7 @@ export function TripSavingsView({
                   <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-white/10 px-3.5 py-2.5">
                     <div>
                       <div className="text-[11px] text-white/70">
-                        {isSingleAdult
+                        {held ? '全程另付（补票和未覆盖路段）' : isSingleAdult
                           ? '使用方案总支出（含补票/未覆盖段）'
                           : `${headcountLabel}方案总支出（含补票和另购车票）`}
                       </div>
@@ -1720,11 +1737,10 @@ export function TripSavingsView({
                       <Gift className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
                       <div className="leading-snug">
                         <strong className="font-bold text-amber-200">
-                          附带非车票景点/体验福利：
+                          景点及体验优惠
                         </strong>
                         {bestPlanPerks.items.map((x) => x.badgeText).join('；')}
-                        （未计入上方纯交通差额，实玩再多省约{' '}
-                        {fmt(partyFare(travelers, bestPlanPerks.totalBonusJpy))}）
+                        <p className="mt-1">交通差额未计景点优惠。请按实际游玩项目单独核算。</p>
                       </div>
                     </div>
                   )}
@@ -1771,12 +1787,12 @@ export function TripSavingsView({
               ) : (
                 <div className="mt-3">
                   <div className="text-base font-extrabold text-amber-300">
-                    建议单独购票
+                    {held ? '已购通票未抵扣本次行程' : '建议单独购票'}
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-white/80">
                     当前行程单买合计约{' '}
                     <strong>{fmt(groupCashTotalJpy)}</strong>
-                    ，暂未匹配到更省的票种。
+                    {held ? '，请核对启用日期及适用区间。' : '，暂未匹配到更省的票种。'}
                   </p>
                 </div>
               )}

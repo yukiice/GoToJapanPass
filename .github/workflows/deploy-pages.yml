@@ -41,6 +41,9 @@ jobs:
       - name: Verify topology, coverage, routing, and data integrity
         run: pnpm verify
 
+      - name: Check local fare source metadata
+        run: pnpm run audit:sources
+
       - name: Build production bundle for GitHub Pages
         env:
           VITE_BASE_PATH: /GoToJapanPass/

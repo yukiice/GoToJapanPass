@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "verify": "node scripts/verify-all.mjs",
+    "audit:sources": "node scripts/audit-sources.mjs",
     "verify:browser": "node scripts/verify-browser.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"

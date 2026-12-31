@@ -23,3 +23,7 @@ local('nrt|ueno', '京成本线 · 无特急费', 1060, 82, 'private-keisei-loca
 local('nrt|nippori', '京成本线 · 无特急费', 1060, 78, 'private-keisei-local', '成田空港(鉄道)', '日暮里');
 local('hnd|tokyo', '京急 + JR · 品川换乘', 540, 38, 'private-keikyu-haneda jr-yamanote', '羽田空港第１・第２ターミナル(京急)', '東京', '品川');
 local('shinjuku|kawaguchiko', 'JR 普通车 + 富士急行', 2580, 153, 'jr-chuo-kanto private-fujikyu', '新宿', '河口湖', '大月', '在大月换乘富士急行，部分班次还需在高尾换乘。');
+local('tokyo|odawara', 'JR 东海道线普通车', 1600, 84, 'jr-tokaido-kanto', '東京', '小田原');
+local('kix|osaka', 'JR 关空快速', 1180, 78, 'jrw-kansai-core', '関西空港', '大阪');
+local('osaka|shin-osaka', 'JR 京都线', 180, 4, 'jrw-kansai-core', '大阪', '新大阪');
+local('osaka|tennoji', 'JR 大阪环状线', 240, 18, 'jrw-kansai-core', '大阪', '天王寺');

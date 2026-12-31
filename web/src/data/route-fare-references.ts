@@ -295,3 +295,91 @@ route('toya|lake-toya-onsen', '洞爺', '洞爺湖温泉/道南バス', 'access-
 
 route('kagoshima|sakurajima', '鹿児島中央駅前', '水族館口', 'ferry-sakurajima', '鹿儿岛市电转樱岛渡轮', 400, 40,
   { note: '链接为市电段。水族馆口下车后步行至鹿儿岛港，市电和渡轮各 200 日元。' });
+
+// Connecting services in Tokyo, Kansai and the Hakone area.
+route('esaka|minoo-kayano', '江坂', '箕面萱野', 'private-kita-osaka', '北大阪急行', 240, 13,
+  { note: '御堂筋线直通车在江坂跨公司，前往胜尾寺的巴士另付。' });
+route('tokyo|shinjuku', '東京', '新宿', 'jr-chuo-kanto', 'JR 中央线快速', 260, 14);
+route('shinjuku|shinagawa', '新宿', '品川', 'jr-yamanote', 'JR 山手线', 260, 21);
+route('shinjuku|shibuya', '新宿', '渋谷', 'jr-yamanote', 'JR 山手线', 200, 7);
+route('shinjuku|ikebukuro', '新宿', '池袋', 'jr-yamanote', 'JR 山手线', 200, 8);
+route('tokyo|ikebukuro', '東京', '池袋', 'metro-tokyo-core', '东京地铁丸之内线', 210, 17);
+route('tokyo|akihabara', '東京', '秋葉原', 'jr-yamanote', 'JR 山手线 / 京滨东北线', 160, 4);
+route('tokyo|ueno', '東京', '上野', 'jr-yamanote', 'JR 山手线 / 京滨东北线', 200, 8);
+route('tokyo|yokohama', '東京', '横浜', 'jr-tokaido-kanto', 'JR 东海道线', 530, 30);
+route('tokyo|odawara', '東京', '小田原', 'shink-tokaido-kanto', '东海道新干线回声号指定席', 3610, 33,
+  { shinkansen: true, reserved: true });
+route('odawara|hakone-yumoto', '小田原', '箱根湯本', 'private-odakyu-odawara', '箱根登山线普通车', 360, 15);
+route('kyoto|hiroshima', '京都', '広島', 'shink-tokaido-kyoto-osaka shink-sanyo-east shink-sanyo-mid', '东海道、山阳新干线希望号指定席', 11740, 96,
+  { shinkansen: true, reserved: true, note: '全国 JR Pass 方案按改乘可用列车计，乘希望号须另购追加券。' });
+route('shinagawa|kyoto', '品川', '京都', 'shink-tokaido-kanto shink-tokaido-chubu', '东海道新干线希望号指定席', 13970, 128,
+  { shinkansen: true, reserved: true, note: '全国 JR Pass 方案按改乘可用列车计，乘希望号须另购追加券。' });
+route('kyoto|shin-osaka', '京都', '新大阪', 'jrw-kansai-core', 'JR 京都线新快速', 580, 23);
+route('kyoto|nara', '京都', '奈良', 'jrw-kansai-core', 'JR 奈良线快速', 720, 47);
+route('kyoto|arashiyama', '京都', '嵯峨嵐山', 'jrw-sagano', 'JR 嵯峨野线快速', 240, 11);
+route('kyoto|fushimi-inari', '京都', '稲荷', 'jrw-kansai-core', 'JR 奈良线普通车', 150, 5);
+route('kyoto|uji', '京都', '宇治(奈良線)', 'jrw-kansai-core', 'JR 奈良线快速', 240, 17);
+route('osaka|shin-imamiya', '大阪', '新今宮', 'jrw-kansai-core', 'JR 大阪环状线', 200, 16);
+route('shin-osaka|usj', '新大阪', 'ユニバーサルシティ', 'jrw-kansai-core jrw-yumesaki-usj', 'JR 京都线换环状线、梦咲线', 240, 23, { via: '大阪' });
+route('namba|nara', '大阪難波', '近鉄奈良', 'private-kintetsu-kansai', '近铁奈良线急行', 680, 44);
+route('namba|nishikujo', '大阪難波', '西九条', 'private-hanshin', '阪神难波线', 220, 8);
+route('nishikujo|usj', '西九条', 'ユニバーサルシティ', 'jrw-yumesaki-usj', 'JR 梦咲线', 180, 6);
+
+// Northern Kyoto branches and the Osaka Monorail interchange.
+route('kyoto|tofukuji', '京都', '東福寺', 'jr-osaka-loop-detail', 'JR 奈良线', 150, 2);
+route('tofukuji|demachiyanagi', '東福寺', '出町柳', 'private-keihan', '京阪本线', 300, 13);
+route('demachiyanagi|kibune', '出町柳', '貴船口', 'private-eizan-kibune', '叡山电铁鞍马线', 470, 28,
+  { note: '到贵船神社仍需步行或另付接驳巴士车费。' });
+route('demachiyanagi|kurama', '出町柳', '鞍馬', 'private-eizan-kibune', '叡山电铁鞍马线', 470, 31);
+route('demachiyanagi|yase-hieizan', '出町柳', '八瀬比叡山口', 'private-eizan-detail', '叡山电铁叡山本线', 280, 14);
+route('kyoto|ohara', '京都駅前/京都バス', '大原/京都バス', 'bus-kyoto-ohara', '京都巴士直达大原', 630, 76, {bus: true});
+route('demachiyanagi|ohara', '出町柳駅前/京都バス', '大原/京都バス', 'bus-kyoto-ohara', '京都巴士', 490, 33, {bus: true});
+route('yase-hieizan|ohara', '八瀬駅前/京都バス', '大原/京都バス', 'bus-kyoto-ohara', '京都巴士', 300, 16, {bus: true});
+route('esaka|senri-chuo', '江坂', '千里中央(北大阪急行)', 'private-kita-osaka', '北大阪急行', 140, 8);
+route('osaka|senri-chuo', '梅田(地下鉄)', '千里中央(北大阪急行)', 'metro-osaka private-kita-osaka', '梅田乘御堂筋线直通北大阪急行', 380, 20);
+route('shin-osaka|senri-chuo', '新大阪', '千里中央(北大阪急行)', 'metro-osaka private-kita-osaka', '御堂筋线直通北大阪急行', 290, 13,
+  { note: '按跨公司联络票计价，分开购票可能更贵。' });
+route('senri-chuo|banpaku', '千里中央(大阪モノレール)', '万博記念公園', 'private-osaka-monorail', '大阪单轨电车', 250, 5,
+  { note: '千里中央需步行换乘，请另留时间。' });
+
+// City stays. Split operator changes, but keep through fares on the same ticket.
+route('tokyo|kanda', '東京', '神田(東京都)', 'jr-yamanote', 'JR 东京至神田', 160, 2);
+route('kanda|asakusa', '神田(東京都)', '浅草', 'metro-ginza-east', '东京地铁银座线', 180, 11);
+route('ueno|asakusa', '上野', '浅草', 'metro-ginza-east', '东京地铁银座线', 180, 5);
+route('tokyo|shibuya', '東京', '渋谷', 'metro-tokyo-core metro-ginza-east', '丸之内线转银座线', 210, 18,
+  { note: '赤坂见附站内换乘，按一张地铁票计费。' });
+route('tokyo|kamakura', '東京', '鎌倉', 'jr-tokaido-kanto jr-yokosuka-kamakura', 'JR 横须贺线', 1040, 56);
+route('hakata|kokura', '博多', '小倉(福岡県)', 'jrk-fukuoka-wide', 'JR 鹿儿岛本线区间快速', 1510, 82);
+route('tenjin|dazaifu', '西鉄福岡', '太宰府', 'private-nishitetsu-detail private-nishitetsu', '西铁天神大牟田线转太宰府线', 480, 28);
+route('yakuin|dazaifu', '薬院', '太宰府', 'private-nishitetsu-detail private-nishitetsu', '西铁直通太宰府急行', 420, 27);
+route('hiroshima|hiroshima-peace', '広島駅', '原爆ドーム前', 'tram-hiroden', '广岛电铁 2 号线', 240, 15);
+route('hiroshima|kure', '広島', '呉', 'jrw-sanyo-local', 'JR 吴线快速', 510, 34);
+route('hiroshima|iwakuni', '広島', '岩国', 'jrw-sanyo-local', 'JR 山阳本线', 770, 49);
+route('hiroshima|onomichi', '広島', '尾道', 'jrw-sanyo-local', 'JR 山阳本线', 1520, 94);
+route('sendai|shiogama', '仙台', '本塩釜', 'jr-tohoku-matsushima', 'JR 仙石线', 350, 28);
+route('sendai|shiroishi-zao', '仙台', '白石蔵王', 'shink-tohoku-mid', '东北新干线山彦号指定席', 3010, 13,
+  { shinkansen: true, reserved: true });
+route('sendai|yamadera', '仙台', '山寺', 'jr-tohoku-senzan', 'JR 仙山线', 910, 66);
+route('kyoto|kobe', '京都', '神戸(兵庫県)', 'jrw-kansai-core jrw-kobe-himeji', 'JR 京都线、神户线新快速', 1110, 55);
+route('kyoto|tennoji', '京都', '天王寺', 'jrw-kansai-core jr-osaka-loop-detail', 'JR 京都线转大阪环状线', 960, 52);
+route('osaka|arashiyama', '大阪', '嵯峨嵐山', 'jrw-kansai-core jrw-sagano', 'JR 京都线转嵯峨野线', 960, 59, {via:'京都'});
+
+// Fares include the reserved seat. A national pass assumes a change of train.
+const nozomi = { shinkansen: true, reserved: true, note: '按希望号普通车指定席示例计价。使用全国 JR Pass 须换乘适用列车，搭乘希望号需另买追加券，耗时也会变化。' };
+const tokyoToKyoto = 'shink-tokaido-kanto shink-tokaido-chubu';
+const kyotoToHiroshima = 'shink-tokaido-kyoto-osaka shink-sanyo-east shink-sanyo-mid';
+const sanyo = 'shink-sanyo-east shink-sanyo-mid shink-sanyo-west';
+route('shin-osaka|nagoya', '新大阪', '名古屋', 'shink-tokaido-kyoto-osaka shink-tokaido-chubu', '东海道新干线希望号', 6480, 49, nozomi);
+route('kyoto|nagoya', '京都', '名古屋', 'shink-tokaido-chubu', '东海道新干线希望号', 5710, 33, nozomi);
+route('tokyo|hiroshima', '東京', '広島', tokyoToKyoto + ' ' + kyotoToHiroshima, '东海道、山阳新干线希望号', 19560, 230, nozomi);
+route('tokyo|hakata', '東京', '博多', tokyoToKyoto + ' ' + kyotoToHiroshima + ' shink-sanyo-west', '东海道、山阳新干线希望号', 23610, 297, nozomi);
+route('hiroshima|hakata', '広島', '博多', 'shink-sanyo-west', '山阳新干线希望号', 9430, 66, nozomi);
+route('shin-osaka|hakata', '新大阪', '博多', sanyo, '山阳新干线希望号', 15820, 148, nozomi);
+route('kyoto|hakata', '京都', '博多', 'shink-tokaido-kyoto-osaka ' + sanyo, '东海道、山阳新干线希望号', 16580, 163, nozomi);
+route('nagoya|hakata', '名古屋', '博多', 'shink-tokaido-chubu shink-tokaido-kyoto-osaka ' + sanyo, '东海道、山阳新干线希望号', 19110, 200, nozomi);
+route('nagoya|hiroshima', '名古屋', '広島', 'shink-tokaido-chubu ' + kyotoToHiroshima, '东海道、山阳新干线希望号', 14610, 137, nozomi);
+route('osaka|nagoya', '大阪', '名古屋', 'jrw-kansai-core shink-tokaido-kyoto-osaka shink-tokaido-chubu', 'JR 京都线转希望号', 6480, 68, nozomi);
+route('osaka|hakata', '大阪', '博多', 'jrw-kansai-core ' + sanyo, 'JR 京都线转希望号', 15820, 165, nozomi);
+route('tokyo|shin-kobe', '東京', '新神戸', tokyoToKyoto + ' shink-tokaido-kyoto-osaka shink-sanyo-east', '东海道、山阳新干线希望号', 15290, 161, nozomi);
+route('tokyo|arashiyama', '東京', '嵯峨嵐山', tokyoToKyoto + ' jrw-sagano', '希望号转嵯峨野线', 13970, 164, {...nozomi, via:'京都'});
+route('shinagawa|nagoya', '品川', '名古屋', tokyoToKyoto, '东海道新干线希望号', 11100, 93, nozomi);

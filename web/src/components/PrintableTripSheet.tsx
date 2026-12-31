@@ -1,3 +1,4 @@
+import { perkEstimate, scheduleWarnings } from '../data/trip-insights';
 import { travelersLabel } from '../data/travelers';
 import { formatCny, formatJpy } from '../data';
 import { getPassBookingGuide } from '../data/booking-channels';
@@ -41,6 +42,7 @@ export function PrintableTripSheet({
 
   const { missingFares } = evaluation;
   const best = evaluation.bestPlan;
+  const perks = perkEstimate(evaluation);
   const savesMoney = Boolean(best && best.savingJpy > 0);
   const savePct =
     savesMoney && best && evaluation.cashTotalJpy > 0
@@ -59,6 +61,9 @@ export function PrintableTripSheet({
             <h1 className="mt-1 text-xl font-extrabold text-[#1C1917]">
               {evaluation.startDate && evaluation.startDate + ' 出发 · '}{tripDays} 日自由行交通明细与通票启用指南（{travelersLabel(evaluation.travelers)}）
             </h1>
+            {evaluation.preferences.held && <p className="text-xs">已购通票模式，以下仅计另付费用。</p>}
+            {perks && <p className="text-xs">{perks.plan.passes[0].name} · 含已选景点优惠后{perks.saving >= 0 ? '省' : '多付'} {fmt(Math.abs(perks.saving))}</p>}
+            {scheduleWarnings(evaluation.legs).map((s, i) => <p key={i} className="text-xs">{s}</p>)}
             {evaluation.legs.some(l => !l.routeSteps.length) && <p className="mt-1 text-[10px]">自理路段不计入车程和通票覆盖，未补价的费用不计入合计。</p>}
             {evaluation.travelers.children > 0 && <p className="mt-1 text-[10px]">缺少儿童价或手动改价时，儿童票按成人半价估算。</p>}
           </div>
@@ -88,15 +93,15 @@ export function PrintableTripSheet({
           </div>
           <div className="rounded-lg border border-[#1B365D] bg-[#FAF9F6] p-3">
             <div className="text-[10px] font-semibold text-[#1B365D]">
-              {missingFares ? '待确认' : savesMoney ? '推荐通票方案总支出' : '购票建议'}
+              {missingFares ? '待确认' : evaluation.preferences.held ? '已购通票另付金额' : savesMoney ? '推荐通票方案总支出' : '购票建议'}
             </div>
             <div className="mt-1 text-lg font-extrabold text-[#1B365D]">
-              {missingFares ? missingFares + ' 段待补价' : savesMoney && best ? fmt(best.totalCostJpy) : '直接刷 IC 卡 / 单买'}
+              {missingFares ? missingFares + ' 段待补价' : savesMoney && best ? fmt(best.totalCostJpy) : evaluation.preferences.held ? fmt(evaluation.cashTotalJpy) : '直接刷 IC 卡 / 单买'}
             </div>
             <div className="text-[10px] text-[#57534E]">
               {savesMoney && best
                 ? `通票 ${fmt(best.passCostJpy)}${best.surchargeJpy > 0 ? ` + 补票 ${fmt(best.surchargeJpy)}` : ''}${best.uncoveredCashJpy > 0 ? ` + 未覆盖 ${fmt(best.uncoveredCashJpy)}` : ''}`
-                : missingFares ? '补齐后可比较全程费用' : '无需购买大额周游券'}
+                : missingFares ? '补齐后可比较全程费用' : evaluation.preferences.held ? '未匹配有效覆盖区间' : '无需购买大额周游券'}
             </div>
           </div>
           <div className="rounded-lg border border-emerald-600/40 bg-emerald-50/40 p-3">

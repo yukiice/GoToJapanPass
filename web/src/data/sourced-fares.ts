@@ -1,3 +1,4 @@
+import { OSAKA_LINES, OSAKA_ZONES } from './osaka-zones';
 // Per adult, one way. Keep the service, fare and source together so a new price
 // cannot accidentally be attached to a faster route on a different operator.
 interface FareDetails {
@@ -239,6 +240,13 @@ checked('https://jr-miyajimaferry.co.jp/fare/', 'ferry-miyajima', 'JR 西日本�
 
 // Suggested departures shown only after the destination search is confirmed.
 export const ACCESS_ORIGINS: Record<string, string[]> = {
+  'minoo-kayano': ['esaka'],
+  'senri-chuo': ['esaka', 'osaka', 'shin-osaka'],
+  banpaku: ['senri-chuo', 'osaka', 'shin-osaka'],
+  ohara: ['kyoto', 'demachiyanagi', 'yase-hieizan'],
+  kibune: ['demachiyanagi', 'kyoto'],
+  kurama: ['demachiyanagi', 'kyoto'],
+  'yase-hieizan': ['demachiyanagi', 'kyoto'],
   'yunokawa-onsen': ['hakodate'],
   'hakodate-bay': ['hakodate'],
   'mt-hakodate': ['hakodate'],
@@ -343,3 +351,27 @@ checked('https://www.nankai.co.jp/traffic/express/rapit.html', 'private-nankai-a
 
 checked('https://yanbaru-expressbus.com/santosen/', 'access-kouri-island', '山原急行机场线转三岛线',
   { 'churaumi-aquarium|kouri-island': 850 }, { minutes: 60, reverseMinutes: 45, childJpy: 430, note: '纪念公园前乘机场线（450 日元），在今归仁村役场换三岛线至古宇利岛之站（400 日元）。去程示例 08:45–09:45，回程示例 14:30–15:15。请先查换乘时刻。' });
+
+// Osaka Metro ordinary cash fare. Yumeshima has its own surcharge table.
+// https://subway.osakametro.co.jp/guide/fare/fare/price.php
+// https://subway.osakametro.co.jp/guide/fare/various_fares/kasan/kasan_unchin.php
+const metroFare = fareBatch('2026-12-27');
+const metroLines = [...OSAKA_LINES, 'osaka-yumeshima'].join(' ');
+const metroChart = 'https://subway.osakametro.co.jp/guide/libray/kusuuhyou/kusuuhyou20261001.pdf';
+OSAKA_ZONES.forEach(([id, zones], row) => {
+  if (zones.length !== row || /[^0-5]/.test(zones)) throw new Error('Invalid Osaka zone row ' + id);
+  for (let col = 0; col < row; col++) {
+    const other = OSAKA_ZONES[col][0];
+    const zone = Number(zones[col]);
+    if (!zone) continue; // Same interchange (Shinsaibashi and Yotsubashi).
+    const bay = id === 'yumeshima' || other === 'yumeshima';
+    const fare = [0, 190, 240, 290, 340, 390][zone] + (bay ? 90 : 0);
+    const key = [other, id].sort().join('|');
+    const minutes = key === 'namba|osaka' ? 8 : key === 'namba|shin-osaka' ? 16 : undefined;
+    metroFare(metroChart, metroLines, '大阪地铁', { [key]: fare }, {
+      minutes, childJpy: Math.ceil(fare / 20) * 10,
+      note: [bay && '票价已含梦洲段加算运费。', (id === 'osaka' || other === 'osaka') &&
+        '大阪站需步行至梅田、东梅田或西梅田换乘，另留换乘时间。'].filter(Boolean).join(''),
+    });
+  }
+});

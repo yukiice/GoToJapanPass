@@ -1,3 +1,4 @@
+import { perkEstimate, scheduleWarnings } from '../data/trip-insights';
 import { travelersLabel } from '../data/travelers';
 import { formatCny, formatJpy } from '../data';
 import { getPassBookingGuide } from '../data/booking-channels';
@@ -42,6 +43,7 @@ export function buildItineraryMarkdown({
 
   const lines: string[] = [];
   const best = evaluation.bestPlan;
+  const held = evaluation.preferences.held;
   const savesMoney = Boolean(best && best.savingJpy > 0);
   const savePct =
     savesMoney && best && evaluation.cashTotalJpy > 0
@@ -53,6 +55,11 @@ export function buildItineraryMarkdown({
   lines.push('');
 
   if (evaluation.legs.some(l => !l.routeSteps.length)) lines.push('> 自理路段不计入车程和通票覆盖，未补价的费用不计入合计。', '');
+  if (held) lines.push('> 已购 ' + held.variant + '，第 ' + held.day + ' 天' + (held.time ? ' ' + held.time : '') + ' 启用。以下仅计算另付费用，未扣除原购票成本。', '');
+  const perks = perkEstimate(evaluation);
+  if (perks) lines.push('> ' + perks.plan.passes[0].name + ' · ' + perks.list.map(p => p.name).join('、') +
+    '，含景点优惠后相对单买共' + (perks.saving >= 0 ? '省 ' : '多付 ') + fmtShort(Math.abs(perks.saving)), '');
+  for (const warning of scheduleWarnings(evaluation.legs)) lines.push('> ' + warning, '');
   // Overview summary
   lines.push('## 一、核心省钱结论');
   lines.push('');
@@ -67,14 +74,14 @@ export function buildItineraryMarkdown({
     lines.push(`- 有 ${evaluation.missingFares} 段交通待补价，补齐后可比较全程费用。`);
   } else if (savesMoney && best) {
     lines.push(
-      `- **推荐方案**：**${best.passes.map((p) => p.name).join(' + ')}**`
+      `- **${held ? '已购通票' : '推荐方案'}**：**${best.passes.map((p) => p.name).join(' + ')}**`
     );
     lines.push(
-      `- **方案实付总支出**：${fmt(best.totalCostJpy)}（通票 ${fmtShort(best.passCostJpy)}${best.surchargeJpy > 0 ? ` + 补特急券 ${fmtShort(best.surchargeJpy)}` : ''}${best.uncoveredCashJpy > 0 ? ` + 未覆盖单买 ${fmtShort(best.uncoveredCashJpy)}` : ''}）`
+      `- **${held ? '全程另付' : '方案实付总支出'}**：${fmt(best.totalCostJpy)}（${held ? '不含已付票款' : '通票 ' + fmtShort(best.passCostJpy)}${best.surchargeJpy > 0 ? ` + 补特急券 ${fmtShort(best.surchargeJpy)}` : ''}${best.uncoveredCashJpy > 0 ? ` + 未覆盖单买 ${fmtShort(best.uncoveredCashJpy)}` : ''}）`
     );
     lines.push(`- **预计节省**：**${fmt(best.savingJpy)}（省 ${savePct}%）**`);
     lines.push('');
-    lines.push('### 最佳通票启用窗口与购票规格');
+    lines.push(held ? '### 已购票种与有效时间' : '### 最佳通票启用窗口与购票规格');
     lines.push('');
     best.activationWindows.forEach((win, i) => {
       const passObj = best.passes[i];
@@ -106,6 +113,8 @@ export function buildItineraryMarkdown({
         lines.push(`- **${pk.badgeText}**：${pk.headline}`);
       }
     }
+  } else if (held) {
+    lines.push('- 已购通票未抵扣本次行程，全程另付 ' + fmt(evaluation.cashTotalJpy) + '。请核对启用日期和适用区间。');
   } else {
     lines.push(
       `- **推荐结论**：**直接刷 IC 卡（Suica / ICOCA / PASMO）或单买车票最省钱**，购买大额周游券反而更贵。`

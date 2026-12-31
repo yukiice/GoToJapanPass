@@ -1,3 +1,5 @@
+import { eligibleFor, readPreferences } from './data/trip-preferences';
+import { VisitorFilter } from './components/VisitorFilter';
 import { FavoritesMenu, FavoritesProvider } from './components/Favorites';
 import { looksLikeItinerary, preserveTripRows } from './utils/itinerary-input';
 import { SOLO } from './data/travelers';
@@ -147,6 +149,7 @@ export default function App() {
     const fromUrl = parseShareStateFromUrl();
     const stored = loadPersistedTripState();
     const localTrip: TripState = {
+      preferences: stored?.preferences,
       startDate: stored?.startDate,
       stops: stored?.stops ?? [],
       tripDays: stored?.tripDays ?? 5,
@@ -183,11 +186,11 @@ export default function App() {
     if (!sharedTrip) return { current: localTrip, past: [] };
     const { stops, tripDays, fareOverrides, travelers } = sharedTrip;
     return {
-      current: { startDate: sharedTrip.startDate, stops, tripDays, fareOverrides, travelers },
+      current: { preferences: sharedTrip.preferences, startDate: sharedTrip.startDate, stops, tripDays, fareOverrides, travelers },
       past: localTrip.stops.length ? [localTrip] : [],
     };
   });
-  const { startDate, stops: tripStops, tripDays, fareOverrides, travelers } = current;
+  const { preferences, startDate, stops: tripStops, tripDays, fareOverrides, travelers } = current;
   const editTrip = useCallback((edit: (trip: TripState) => TripState) => {
     setEditor(state => {
       const next = edit(state.current);
@@ -452,7 +455,7 @@ export default function App() {
       const draft: SavedTripDraft = {
         id: `draft-${Date.now()}`,
         name: defaultName,
-        startDate,
+        preferences, startDate,
         stops: tripStops.map((s) => ({ ...s })),
         tripDays,
         travelers,
@@ -468,12 +471,12 @@ export default function App() {
       pushToast(`已保存到草稿箱「${defaultName}」`, 'success');
       return true;
     },
-    [startDate, tripStops, tripDays, fareOverrides, travelers, savedDrafts, pushToast]
+    [preferences, startDate, tripStops, tripDays, fareOverrides, travelers, savedDrafts, pushToast]
   );
 
   const handleLoadTripDraft = useCallback(
     (draft: SavedTripDraft) => {
-      editTrip(() => ({ startDate: draft.startDate, travelers: draft.travelers, stops: draft.stops, tripDays: draft.tripDays, fareOverrides: draft.fareOverrides }));
+      editTrip(() => ({ preferences: draft.preferences, startDate: draft.startDate, travelers: draft.travelers, stops: draft.stops, tripDays: draft.tripDays, fareOverrides: draft.fareOverrides }));
       pushToast(`已切换至草稿方案：「${draft.name}」`, 'success');
     },
     [editTrip, pushToast]
@@ -496,7 +499,7 @@ export default function App() {
   const handleShareTrip = useCallback(
     async (explicitPassIds?: string[]) => {
       const url = buildShareTripUrl({
-        startDate,
+        preferences, startDate,
         stops: tripStops,
         tripDays,
         passIds: explicitPassIds ?? mapPassIds,
@@ -510,14 +513,14 @@ export default function App() {
         window.prompt('请复制行程分享链接', url);
       }
     },
-    [startDate, tripStops, tripDays, mapPassIds, fareOverrides, travelers, pushToast]
+    [preferences, startDate, tripStops, tripDays, mapPassIds, fareOverrides, travelers, pushToast]
   );
 
   // Shared live evaluation for Markdown export & printable A4 sheet (from any tab)
   const sharedTripEval = useMemo(() => {
     const legs = buildLegsFromStopSequence(tripStops, fareOverrides);
-    return evaluateCustomStationTrip(legs, tripDays, travelers, startDate);
-  }, [tripStops, fareOverrides, tripDays, travelers, startDate]);
+    return evaluateCustomStationTrip(legs, tripDays, travelers, startDate, preferences);
+  }, [tripStops, fareOverrides, tripDays, travelers, startDate, preferences]);
 
   const handleExportMarkdown = useCallback(async () => {
     if (sharedTripEval.legs.length === 0) {
@@ -525,7 +528,7 @@ export default function App() {
       return;
     }
     const shareUrl = buildShareTripUrl({
-      startDate,
+      preferences, startDate,
       stops: tripStops,
       tripDays,
       passIds:
@@ -559,7 +562,7 @@ export default function App() {
     }
   }, [
     sharedTripEval,
-    startDate,
+    preferences, startDate,
     tripStops,
     tripDays,
     mapPassIds,
@@ -584,7 +587,7 @@ export default function App() {
       setMapPassIds(limited);
       setMapPanelContext({ kind: 'trip' });
       setMainTab('map');
-      pushToast(`已在地图同步叠加行程轨迹与 ${limited.length} 款推荐通票`, 'success');
+      pushToast(limited.length ? `已在地图同步叠加行程轨迹与 ${limited.length} 款推荐通票` : '可按日期筛选，点行程虚线查看票价', 'success');
     },
     [pushToast]
   );
@@ -645,6 +648,7 @@ export default function App() {
   // Pre-region filtered list for Tab B (driven ONLY by committedQuery)
   const preRegionPasses = useMemo(() => {
     return ALL_PASSES.filter((pass) => {
+      if (!eligibleFor(pass, preferences?.visitor)) return false;
       if (!matchesScenario(pass, activeScenario)) return false;
       if (!matchesSearch(pass, committedQuery)) return false;
       if (selectedCategory !== 'all' && pass.category !== selectedCategory) {
@@ -671,7 +675,7 @@ export default function App() {
       return true;
     });
   }, [
-    activeScenario,
+    preferences?.visitor, activeScenario,
     committedQuery,
     selectedCategory,
     onlyExpressIncluded,
@@ -691,15 +695,15 @@ export default function App() {
 
   const autocompleteMatchCount = useMemo(() => {
     if (!inputValue.trim()) return 0;
-    return ALL_PASSES.filter((p) => matchesSearch(p, inputValue)).length;
-  }, [inputValue]);
+    return ALL_PASSES.filter((p) => eligibleFor(p, preferences?.visitor) && matchesSearch(p, inputValue)).length;
+  }, [inputValue, preferences?.visitor]);
 
   const instantHits = useMemo(() => {
     if (!inputValue.trim()) return [];
-    return ALL_PASSES.filter((p) => matchesSearch(p, inputValue))
+    return ALL_PASSES.filter((p) => eligibleFor(p, preferences?.visitor) && matchesSearch(p, inputValue))
       .sort((a, b) => b.popularity - a.popularity)
       .slice(0, 5);
-  }, [inputValue]);
+  }, [inputValue, preferences?.visitor]);
 
   const spotlightActions = useMemo(() => {
     const trimmed = inputValue.trim();
@@ -779,6 +783,7 @@ export default function App() {
   );
 
   const activeAdvancedFilterCount =
+    (preferences?.visitor && preferences.visitor !== 'visitor' ? 1 : 0) +
     (selectedCategory !== 'all' ? 1 : 0) +
     (onlyExpressIncluded ? 1 : 0) +
     (onlyBudget ? 1 : 0) +
@@ -818,6 +823,7 @@ export default function App() {
     setOnlyUpdated(false);
     setOnlyWithPerks(false);
     setOnlyDigitalQr(false);
+    if (preferences?.visitor) editTrip(t => ({ ...t, preferences: { ...t.preferences, visitor: undefined } }));
   };
 
   const toggleCompare = (passId: string) => {
@@ -1767,7 +1773,9 @@ export default function App() {
                   className="overflow-hidden"
                 >
                   <div className="rounded-2xl border border-[#E7E5E0] bg-white p-4 shadow-xs">
-                    <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between">
+                    <VisitorFilter value={preferences?.visitor} onChange={visitor => editTrip(t =>
+                      ({ ...t, preferences: readPreferences({ ...t.preferences, visitor }) }))}/>
+                    <div className="mt-3 flex flex-col gap-3.5 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#78716C]">
                           通票类型
@@ -1990,6 +1998,7 @@ export default function App() {
               tripStops={tripStops}
               tripDays={tripDays}
               evaluation={sharedTripEval}
+              onPreferences={value => editTrip(trip => ({ ...trip, preferences: readPreferences(value) }))}
               onStartDate={date => editTrip(trip => ({ ...trip, startDate: date }))}
               onRideTime={(index, time) => editTrip(trip => ({
                 ...trip, stops: trip.stops.map((stop, i) => i === index ? { ...stop, time } : stop),

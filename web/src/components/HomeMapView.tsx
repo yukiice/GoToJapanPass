@@ -1,3 +1,5 @@
+import { tripColor } from '../data/trip-colors';
+import { eligibleFor } from '../data/trip-preferences';
 import { FavoriteButton } from './Favorites';
 import { travelersLabel } from '../data/travelers';
 import { looksLikeItinerary, preserveTripRows } from '../utils/itinerary-input';
@@ -55,6 +57,7 @@ import {
 } from '../data/operator-meta';
 import {
   MAP_STOP_PRESETS,
+  routeChoices,
   buildLegsFromStopSequence,
   evaluateCustomStationTrip,
   groupLegFare,
@@ -292,13 +295,15 @@ export function HomeMapView({
   const routeSuggestion = useMemo(() => parseRoute(inputValue), [inputValue]);
   const stationSuggestions = useMemo(() => findPlaces(inputValue, 7), [inputValue]);
 
+  const visitor = tripEval.preferences.visitor;
+  const available = useMemo(() => ALL_PASSES.filter(p => !p.archived && eligibleFor(p, visitor)), [visitor]);
   // Autocomplete passes matching inputValue
   const passSuggestions = useMemo(() => {
     if (!inputValue.trim()) return [];
-    return ALL_PASSES.filter((p) => matchesSearch(p, inputValue))
+    return available.filter((p) => matchesSearch(p, inputValue))
       .sort((a, b) => b.popularity - a.popularity)
       .slice(0, 4);
-  }, [inputValue]);
+  }, [inputValue, available]);
 
   const flatActions = useMemo(() => {
     const trimmed = inputValue.trim();
@@ -342,7 +347,7 @@ export function HomeMapView({
     // Keep overlaid passes if user already overlaid something covering this station;
     // otherwise keep map focused cleanly on the station until they click a pass to draw it
     const coveringIds = new Set(
-      getPassesCoveringStation(station.id).map((h) => h.pass.id)
+      getPassesCoveringStation(station.id).filter(h => eligibleFor(h.pass, visitor)).map((h) => h.pass.id)
     );
     if (!mapPassIds.some((id) => coveringIds.has(id))) {
       onSetMapPassIds([]);
@@ -384,7 +389,7 @@ export function HomeMapView({
 
     setInputValue(q);
 
-    const matched = ALL_PASSES.filter((p) => matchesSearch(p, q)).sort(
+    const matched = available.filter((p) => matchesSearch(p, q)).sort(
       (a, b) => b.popularity - a.popularity
     );
     onSetPanelContext({ kind: 'search', query: q });
@@ -442,6 +447,13 @@ export function HomeMapView({
   );
   const tripLegs = tripEval.legs;
 
+  // Only label a same-day stop when it matches a known connection.
+  const transferStops = useMemo(() => new Set(tripLegs.flatMap((leg, i) => {
+    const before = tripLegs[i - 1];
+    if (!before || before.day !== leg.day || before.fromId === leg.toId) return [];
+    return routeChoices(before.fromId, leg.toId).some(({ ids }) => ids.length === 3 && ids[1] === leg.fromId) ? [i] : [];
+  })), [tripLegs]);
+
   // Compute popped panel data
   const panelData = useMemo(() => {
     if (panelContext.kind === 'none' || panelContext.kind === 'trip') return null;
@@ -449,7 +461,7 @@ export function HomeMapView({
     if (panelContext.kind === 'station') {
       const station = STATION_BY_ID[panelContext.stationId];
       if (!station) return null;
-      const hits = [...getPassesCoveringStation(station.id)].sort(
+      const hits = getPassesCoveringStation(station.id).filter(h => eligibleFor(h.pass, visitor)).sort(
         (a, b) => getMinAdultPrice(a.pass) - getMinAdultPrice(b.pass)
       );
       return {
@@ -466,7 +478,7 @@ export function HomeMapView({
     }
 
     if (panelContext.kind === 'search') {
-      const matched = ALL_PASSES.filter((p) =>
+      const matched = available.filter((p) =>
         matchesSearch(p, panelContext.query)
       ).sort((a, b) => b.popularity - a.popularity);
       return {
@@ -503,7 +515,7 @@ export function HomeMapView({
             : ('included' as const),
       })),
     };
-  }, [panelContext]);
+  }, [panelContext, available, visitor]);
 
   const overlaidPasses = mapPassIds
     .map((id) => PASS_BY_ID[id])
@@ -513,6 +525,18 @@ export function HomeMapView({
     panelContext.kind === 'station' ? panelContext.stationId : null;
 
   const isTripPanelOpen = panelContext.kind === 'trip';
+  const [dayFilter, setDayFilter] = useState(0);
+  const [hits, setHits] = useState<number[]>([]);
+  const [rideIndex, setRideIndex] = useState(0);
+  const rideDays = [...new Set(tripLegs.map(leg => leg.day))];
+  const tripDay = isTripPanelOpen && rideDays.includes(dayFilter) ? dayFilter : 0;
+  const visibleLegs = tripLegs.filter(l => !tripDay || l.day === tripDay);
+  const selectedRide = tripLegs[hits[rideIndex]];
+  const dayCash = visibleLegs.reduce((n,l) => n + groupLegFare(l, tripEval.travelers), 0);
+  useEffect(() => {
+    if (!isTripPanelOpen) { setDayFilter(0); setHits([]); }
+  }, [isTripPanelOpen]);
+  useEffect(() => { setHits([]); }, [tripStops]);
   const isPanelOpen = panelData !== null || isTripPanelOpen;
 
   const fmtMoney = (jpy: number) =>
@@ -531,6 +555,12 @@ export function HomeMapView({
         focusStationId={selectedStationId}
         tripStopIds={tripStopIds}
         tripLegs={tripEval.legs}
+        tripDay={tripDay}
+        onTripLegSelect={indices => {
+          setHits(indices);
+          setRideIndex(0);
+          onSetPanelContext({kind: 'trip'});
+        }}
         tripCamera={isTripPanelOpen ? quickPinMode ? 'manual' : 'fit' : undefined}
         onStationSelect={handleSelectStation}
         hideBottomHint
@@ -654,7 +684,7 @@ export function HomeMapView({
                           const actionIdx = 1 + idx;
                           const hitsCount = getPassesCoveringStation(
                             st.id
-                          ).length;
+                          ).filter(h => eligibleFor(h.pass, visitor)).length;
                           return (
                             <button
                               key={st.id}
@@ -1097,6 +1127,26 @@ export function HomeMapView({
               </div>
             </div>
 
+            {tripLegs.length > 0 && <div className="shrink-0 border-b border-stone-100 bg-white px-3 py-2 text-xs text-[#1B365D]">
+              <div className="flex items-center gap-2">
+                <select aria-label="地图显示日期" value={tripDay} onChange={e => {setDayFilter(+e.target.value); setQuickPinMode(false); setHits([]);}}
+                  className="min-w-0 rounded-lg border border-stone-200 bg-[#FAF9F6] p-1 font-semibold">
+                  <option value={0}>全部日期</option>
+                  {rideDays.map(day => <option value={day} key={day}>第 {day} 天</option>)}
+                </select>
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{background: tripDay ? tripColor(tripDay) : 'linear-gradient(90deg,#C9402C,#1B5496,#00765C)'}}/>
+                <span>{visibleLegs.length} 段 · {visibleLegs.some(needsFare) ? '待补价' : '单买约 ' + fmtMoney(dayCash)}</span>
+                {!selectedRide && <span className="ml-auto text-[10px] text-stone-500">点虚线查价</span>}
+              </div>
+              {selectedRide && <div className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-[#EFF4F9] p-2">
+                <div className="min-w-0 flex-1 leading-relaxed">
+                  <strong style={{color: tripColor(selectedRide.day)}}>D{selectedRide.day} · {selectedRide.fromName} → {selectedRide.toName}</strong>
+                  <p>{selectedRide.modeLabel} · {needsFare(selectedRide) ? '待补价' : (selectedRide.isCustomFare ? '自填 ' : selectedRide.fareSource === 'estimate' ? '估价 ' : '单买 ') + fmtMoney(groupLegFare(selectedRide,tripEval.travelers))}</p>
+                </div>
+                {hits.length > 1 && <button type="button" className="shrink-0 hover:underline" onClick={() => setRideIndex((rideIndex+1)%hits.length)}>切换 {rideIndex+1}/{hits.length}</button>}
+                <button type="button" aria-label="关闭路线票价" className="p-1 hover:text-[#C9402C]" onClick={() => setHits([])}><X size={14}/></button>
+              </div>}
+            </div>}
             {/* Days selector & Quick-Pin Mode Toggle */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1EFEA] bg-white px-4 py-2">
               <div className="flex items-center gap-1.5">
@@ -1112,7 +1162,7 @@ export function HomeMapView({
               </div>
               <button
                 type="button"
-                onClick={() => setQuickPinMode((v) => !v)}
+                onClick={() => { setDayFilter(0); setHits([]); setQuickPinMode(v => !v); }}
                 title="开启后直接点击地图站点即可一路连续加站"
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
                   quickPinMode
@@ -1126,14 +1176,14 @@ export function HomeMapView({
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+            <div key={tripDay} className="flex-1 space-y-3 overflow-y-auto p-3.5">
               {/* Verdict Card when >= 2 stops */}
-              {tripLegs.length > 0 && (
+              {!tripDay && tripLegs.length > 0 && (
                 <div className="overflow-hidden rounded-xl bg-[#1B365D] p-3.5 text-white shadow-sm">
                   <div className="flex items-center justify-between text-[11px] text-white/75">
                     <span className="inline-flex items-center gap-1">
                       <Calculator className="h-3.5 w-3.5" />
-                      单买与通票比价 · {travelersLabel(tripEval.travelers)}
+                      {tripEval.preferences.held ? '已购通票 · 仅计另付' : '单买与通票比价'} · {travelersLabel(tripEval.travelers)}
                     </span>
                     {tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0 && (
                       <span className="rounded-full bg-emerald-400 px-2 py-0.5 text-[10px] font-extrabold text-[#1C1917]">
@@ -1167,7 +1217,7 @@ export function HomeMapView({
                       </div>
                       <div className="mt-2 flex items-baseline justify-between rounded-lg bg-white/10 px-3 py-2 text-xs">
                         <div>
-                          <span className="text-white/70">用券总计 </span>
+                          <span className="text-white/70">{tripEval.preferences.held ? '持券另付 ' : '用券总计 '}</span>
                           <strong className="text-base font-extrabold">
                             {fmtMoney(tripEval.bestPlan.totalCostJpy)}
                           </strong>
@@ -1222,7 +1272,7 @@ export function HomeMapView({
                   ) : (
                     <div className="mt-1.5">
                       <div className="text-xs font-extrabold text-amber-300">
-                        建议单独购票
+                        {tripEval.preferences.held ? '已购通票未覆盖本次行程' : '建议单独购票'}
                       </div>
                       <p className="mt-0.5 text-[11px] text-white/80">
                         单买总计约 {fmtMoney(tripEval.cashTotalJpy)}
@@ -1238,10 +1288,12 @@ export function HomeMapView({
                 <div className="rounded-xl border border-[#E7E5E0] bg-[#FAF9F6] p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-[11px] font-bold text-[#1C1917]">
-                      行程停靠顺序（点击地图或搜索继续加站）
+                      {tripDay ? '第 ' + tripDay + ' 天 · ' + travelersLabel(tripEval.travelers) : '行程停靠顺序（点击地图或搜索继续加站）'}
                     </span>
                     <span className="text-[11px] font-semibold text-[#57534E]">
-                      {tripEval.missingFares ? '已知' : '单买'} {fmtMoney(tripEval.cashTotalJpy)}
+                      {tripDay ? <button type="button" onClick={() => {setDayFilter(0); setHits([]);}}
+                        className="text-[#1B365D] hover:underline">查看全程比价 →</button> :
+                        (tripEval.missingFares ? '已知 ' : '单买 ') + fmtMoney(tripEval.cashTotalJpy)}
                     </span>
                   </div>
 
@@ -1249,7 +1301,8 @@ export function HomeMapView({
                     {tripStops.map((stop, idx) => {
                       const st = STATION_BY_ID[stop.stationId];
                       if (!st) return null;
-                      const leg = tripLegs[idx];
+                      if (tripDay && tripLegs[idx]?.day !== tripDay && tripLegs[idx-1]?.day !== tripDay) return null;
+                      const leg = !tripDay || tripLegs[idx]?.day === tripDay ? tripLegs[idx] : undefined;
                       const legStatus =
                         tripEval.bestPlan && tripEval.bestPlan.savingJpy > 0
                           ? tripEval.bestPlan.legBreakdown[idx]
@@ -1259,10 +1312,10 @@ export function HomeMapView({
                         <div key={`${stop.stationId}-${idx}`}>
                           <div className="flex items-center justify-between gap-1.5 rounded-lg bg-white px-2 py-1.5 ring-1 ring-inset ring-[#E7E5E0]">
                             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C9402C] font-mono text-[10px] font-extrabold text-white">
+                              <span style={{backgroundColor: tripColor(tripDay || stop.day)}} className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-extrabold text-white">
                                 {idx + 1}
                               </span>
-                              <select
+                              {tripDay && stop.day !== tripDay ? <span className="shrink-0 text-[10px] font-bold text-[#1B365D]">出发</span> : <select
                                 value={stop.day}
                                 onChange={(e) =>
                                   onUpdateTripStopDay(idx, Number(e.target.value))
@@ -1279,7 +1332,8 @@ export function HomeMapView({
                                     D{d}
                                   </option>
                                 ))}
-                              </select>
+                              </select>}
+                              {transferStops.has(idx) && <span className="shrink-0 rounded bg-amber-50 px-1 text-[10px] text-amber-800">换乘</span>}
                               <span className="truncate text-xs font-bold text-[#1C1917]">
                                 {st.name}
                               </span>
@@ -1319,7 +1373,7 @@ export function HomeMapView({
                           {leg && (
                             <div className="my-1 ml-3 flex items-center justify-between gap-2 border-l-2 border-dashed border-[#D6D3CD] pl-3 text-[10px] text-[#78716C]">
                               <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
-                                <span>D{leg.day}</span>
+                                <span style={{color: tripColor(leg.day)}}>D{leg.day}</span>
                                 {leg.operators[0] && (
                                   <span
                                     className="rounded px-1 py-0.2 text-[9px] font-bold text-white"
@@ -1383,7 +1437,7 @@ export function HomeMapView({
                       onClick={() => {
                         onSetTripStops(preset.stops, preset.tripDays);
                         const legs = buildLegsFromStopSequence(preset.stops);
-                        const ev = evaluateCustomStationTrip(legs, preset.tripDays, tripEval.travelers);
+                        const ev = evaluateCustomStationTrip(legs, preset.tripDays, tripEval.travelers, tripEval.startDate, tripEval.preferences);
                         if (ev.bestPlan && ev.bestPlan.savingJpy > 0) {
                           onSetMapPassIds(ev.bestPlan.passes.map((p) => p.id));
                         } else {

@@ -58,6 +58,10 @@ const OPERATOR_RULES: Array<{
     badge: { name: '都营地铁', shortName: '都营地铁', group: '地铁', color: '#009944' },
   },
   {
+    match: /北大阪急行/,
+    badge: { name: '北大阪急行', shortName: '北大阪急行', group: '私铁', color: '#8D3739' },
+  },
+  {
     match: /Osaka\s*Metro|大阪地铁/i,
     badge: { name: 'Osaka Metro', shortName: '大阪地铁', group: '地铁', color: '#0068B7' },
   },
@@ -176,7 +180,11 @@ const OPERATOR_RULES: Array<{
     badge: { name: '冲绳单轨电车', shortName: 'Yui Rail', group: '私铁', color: '#C9402C' },
   },
   {
-    match: /神户电铁|大阪单轨|丹后铁道|智头急行|秩父铁道|上信电铁|青森铁道|仙台机场铁道|会津铁道|函馆市|一畑电车|野岩铁道/,
+    match: /大阪单轨/,
+    badge: { name: '大阪单轨电车', shortName: '大阪单轨', group: '私铁', color: '#145A9C' },
+  },
+  {
+    match: /神户电铁|丹后铁道|智头急行|秩父铁道|上信电铁|青森铁道|仙台机场铁道|会津铁道|函馆市|一畑电车|野岩铁道/,
     badge: { name: '地方私铁/第三部门', shortName: '地方私铁', group: '私铁', color: '#4F46E5' },
   },
   {

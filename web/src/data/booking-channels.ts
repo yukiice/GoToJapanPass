@@ -27,6 +27,14 @@ export interface PassBookingGuide {
  */
 export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
   const id = pass.id;
+  if (id === 'kansai-railway-pass-lite') {
+    return {
+      officialLinks: [{ label: '关西铁路卡原发行公告（PDF）', url: 'https://www.surutto.com/newsrelease/release/s250220.pdf',
+        note: '该版销售截至 2026 年 3 月 31 日，使用截至 2026 年 5 月 31 日。' }],
+      seatPolicy: { level: 'none', badge: '历史票种', advanceWindow: '该版已过期', detail: '未确认新版发售，暂不参与行程推荐。' },
+      pickupMethod: '旧版已过使用期限。', actionTips: ['请确认运营商最新发行公告。'],
+    };
+  }
 
   if (id === 'wakayama-kishigawa-day' || id === 'okinawa-shuttle-two') {
     const bus = id === 'okinawa-shuttle-two';
@@ -150,7 +158,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
         },
         {
           label: 'JR 东日本中文通票总览',
-          url: 'https://www.jreast.co.jp/sc/multi/pass/',
+          url: 'https://www.jreast.co.jp/zh-CHS/multi/pass/',
           note: '查看机场/东京/新宿带护照扫描器的自助取票机位置，省去人工排长队',
         },
       ],
@@ -178,7 +186,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       officialLinks: [
         {
           label: 'JR 东日本都区内通票说明',
-          url: 'https://www.jreast.co.jp/sc/multi/pass/tokunai_pass.html',
+          url: 'https://www.jreast.co.jp/zh-CHS/multi/pass/tokunai_pass.html',
           note: '无需护照限制，可在东京任意 JR 车站售票机直接购买或写入 Suica',
         },
       ],
@@ -403,7 +411,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
             ? [
                 {
                   label: '京急羽田机场 & 地铁联票官网',
-                  url: 'https://www.haneda-tokyo-access.com/cn/ticket/discount/welcome.html',
+                  url: 'https://www.haneda-tokyo-access.com/cn/ticket/discount/',
                   note: '在羽田机场第 3 航站楼京急旅游服务中心或自助机现场购票/兑换',
                 },
               ]
@@ -440,7 +448,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       officialLinks: [
         {
           label: 'Greater Tokyo Pass（大东京通票）官网',
-          url: 'https://greater-tokyo-pass.jp/chs/',
+          url: 'https://greater-tokyo-pass.jp/sch/',
           note: '查询 13 家关东私铁与地铁详细适用路线及支持电子票的购票方式',
         },
       ],
@@ -473,7 +481,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
           : id === 'fujikyu-mt-fuji-pass'
             ? {
                 label: '富士山周游券（Mt. Fuji Pass）官网',
-                url: 'https://www.fujikyu-railway.jp/mtfujipass/zh/',
+                url: 'https://bus.fujikyu.co.jp/mtpass/en/',
                 note: '含富士急行电车、河口湖/山中湖周游巴士及天上山缆车、游览船',
               }
             : {
@@ -519,14 +527,14 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       officialLinks: [
         {
           label: '东武铁道官方电子通票（TOBU Digital Ticket）',
-          url: 'https://www.tobu.co.jp/sc/ticket/',
+          url: 'https://www.tobu.co.jp/cn/ticket/',
           note: '支持手机电子票直接购买与激活，浅草出发逛日光/川越最省钱',
         },
         ...(isNikko
           ? [
               {
                 label: '东武特急 SPACIA X / Revaty 线上划座',
-                url: 'https://www.tobu-ticket.jp/guest/E01/GE0101010.xhtml',
+                url: 'https://www.tobu.co.jp/cn/express_info/purchase/',
                 note: '周游券仅含普通车资，坐浅草直达东武日光旗舰特急 SPACIA X 需另买特急券',
               },
             ]
@@ -566,17 +574,17 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       },
       'tokyu-': {
         label: '东急电铁官方优惠车票',
-        url: 'https://www.tokyu.co.jp/cn/ticket/',
+        url: 'https://www.tokyu.co.jp/railway/ticket/value-ticket/',
         note: '涩谷/中目黑/横滨等各站自动售票机当天现买现用，或使用 Q SKIP 二维码电子票',
       },
       'keio-mt-takao-ticket': {
         label: '京王电铁高尾山优惠套票',
-        url: 'https://www.keio.co.jp/chinese_s/tickets/discount.html',
+        url: 'https://www.keio.co.jp/train/ticket/profitable/#section6',
         note: '新宿站京王线自动售票机当天直购（含往返电车+登山缆车/吊椅）',
       },
       'yurikamome-1day': {
         label: '百合海鸥号 1 日券 / 24 小时券',
-        url: 'https://www.yurikamome.co.jp/zh-cn/fare-ticket/one-day-pass.html',
+        url: 'https://www.yurikamome.co.jp/zh/ticket/digital-ticket.html',
         note: '新桥/丰洲等各站售票机现买，或在官网购 24 小时手机二维码电子票',
       },
       'rinkai-line-1day': {
@@ -606,7 +614,6 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
 
   // 13. 关西私铁与都市卡（关西铁路卡 Lite、近铁、京阪、阪急、阪神、南海、大阪周游卡、京都/大阪地铁）
   if (
-    id === 'kansai-railway-pass-lite' ||
     id === 'kintetsu-rail-pass' ||
     id === 'keihan-sightseeing-pass' ||
     id.startsWith('hankyu-') ||
@@ -619,15 +626,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
     const isKintetsu = id === 'kintetsu-rail-pass';
     const isNankai = id.startsWith('nankai-');
     const isOsakaAmazing = id === 'osaka-amazing-pass';
-    const isKrp = id === 'kansai-railway-pass-lite';
-
-    const urlByPass: BookingLink = isKrp
-      ? {
-          label: '关西铁路卡（Kansai Railway Pass）官网',
-          url: 'https://www.surutto.com/kansai_rw/zh-cn/',
-          note: '原 KTP 继任版本，覆盖关西绝大部分私铁与地铁（不含巴士与 JR）',
-        }
-      : isKintetsu
+    const urlByPass: BookingLink = isKintetsu
         ? {
             label: '近铁电车周游券 & 观光特急预约官网',
             url: 'https://www.kintetsu.co.jp/foreign/chinese-han/ticket/',
@@ -642,7 +641,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
           : isOsakaAmazing
             ? {
                 label: '大阪周游卡（Osaka Amazing Pass）电子票官网',
-                url: 'https://osaka-amazing-pass.com/cn/',
+                url: 'https://osaka-amazing-pass.com/ch/',
                 note: '2024 起全面升级为手机电子二维码票，一码刷地铁 + 约 40 个热门免费景点',
               }
             : id === 'keihan-sightseeing-pass'
@@ -654,7 +653,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
               : id.startsWith('hankyu-') || id === 'arima-rokko-pass'
                 ? {
                     label: '阪急 / 阪神 / 有马六甲官方通票页',
-                    url: 'https://www.hankyu.co.jp/global/zh-cn/tickets/information/index.html',
+                    url: 'https://www.hankyu.co.jp/ticket/otoku/index.html',
                     note: '支持手机二维码电子票或梅田/京都河原町游客中心领取',
                   }
                 : id === 'osaka-metro-enjoy-eco'
@@ -693,9 +692,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
         ? '全面电子化！直接在官网或授权平台购买后在手机激活二维码，刷闸机与景点入口即可。'
         : '大部分关西私铁卡已支持手机二维码直刷，或在关西机场、难波、梅田、京都河原町游客柜台扫码取票。',
       actionTips: [
-        isKrp
-          ? '【避坑】新「关西铁路卡」不再包含京都市营巴士和大阪巴士，去清水寺/金阁寺可改搭京阪电车/岚电或单刷 IC 卡。'
-          : '关西私铁与 JR 站台往往不互通（例如京都站近铁与京阪分处不同区域），导航时请认准对应私铁入口。',
+        '关西私铁与 JR 站台往往不互通（例如京都站近铁与京阪分处不同区域），导航时请认准对应私铁入口。',
       ],
     };
   }
@@ -727,7 +724,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       officialLinks: [
         {
           label: '九州 SUNQ Pass 官方指南',
-          url: 'https://www.sunqpass.jp/chinese/',
+          url: 'https://www.sunqpass.jp/sc/',
           note: '覆盖九州绝大部分高速巴士、市内公交与部分渡轮（支持手机电子票）',
         },
         {
@@ -793,7 +790,7 @@ export function getPassBookingGuide(pass: PassItem): PassBookingGuide {
       officialLinks: [
         {
           label: '西铁 太宰府·柳川观光套票官网',
-          url: 'https://www.nishitetsu.jp/zh_cn/ticket/',
+          url: 'https://www.nishitetsu.jp/train/otoku/',
           note: '天神出发 1 日玩转太宰府天满宫 + 柳川游船，含往返电车与游船票',
         },
       ],

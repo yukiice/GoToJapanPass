@@ -1,3 +1,4 @@
+import { readPreferences, type TripPreferences } from '../data/trip-preferences';
 import { readDate, readTime } from '../data/trip-calendar';
 import { readTravelers, type Travelers } from '../data/travelers';
 import { ALL_PASSES } from '../data';
@@ -12,6 +13,7 @@ const VALID_PASS_IDS = new Set(ALL_PASSES.map((p) => p.id));
 export interface SavedTripDraft {
   id: string;
   name: string;
+  preferences?: TripPreferences;
   startDate?: string;
   stops: TripStop[];
   tripDays: number;
@@ -21,6 +23,7 @@ export interface SavedTripDraft {
 }
 
 export interface PersistedTripState {
+  preferences?: TripPreferences;
   startDate?: string;
   stops: TripStop[];
   tripDays: number;
@@ -31,6 +34,7 @@ export interface PersistedTripState {
 }
 
 export interface DecodedShareState {
+  preferences?: TripPreferences;
   startDate?: string;
   stops: TripStop[];
   tripDays: number;
@@ -41,6 +45,7 @@ export interface DecodedShareState {
 
 /** Encode stops like "1:nrt,1:tokyo,3:kawaguchiko" into a compact shareable URL */
 export function buildShareTripUrl(params: {
+  preferences?: TripPreferences;
   startDate?: string;
   stops: TripStop[];
   tripDays: number;
@@ -56,6 +61,8 @@ export function buildShareTripUrl(params: {
       params.stops.map((s) => `${s.day}:${s.stationId}`).join(',')
     );
   }
+  const prefs = readPreferences(params.preferences);
+  if (Object.keys(prefs).length) url.searchParams.set('prefs', JSON.stringify(prefs));
   if (readDate(params.startDate)) url.searchParams.set('start', params.startDate!);
   const rides = params.stops.flatMap((s, i) =>
     i && (s.time || s.local) ? [i + '~' + (s.time ?? '') + '~' + (s.local ? 'l' : '')] : []);
@@ -108,7 +115,7 @@ function validFares(raw: unknown): Record<string, number> {
 // unrelated parameters, the deployment subpath, history state and fragment.
 export function consumeShareParams() {
   const url = new URL(window.location.href);
-  for (const key of ['trip', 'start', 'rides', 'days', 'passes', 'ov', 'adults', 'children']) url.searchParams.delete(key);
+  for (const key of ['trip', 'prefs', 'start', 'rides', 'days', 'passes', 'ov', 'adults', 'children']) url.searchParams.delete(key);
   if (url.href !== window.location.href) {
     try { window.history.replaceState(window.history.state, '', url); } catch { /* restricted embedded browser */ }
   }
@@ -172,7 +179,9 @@ export function parseShareStateFromUrl(): DecodedShareState | null {
     }
 
     if (stops.length === 0 && passIds.length === 0) return null;
-    return { startDate: readDate(params.get('start')), ...normalizeDates(stops, rawDays), travelers, passIds: passIds.slice(0, 4), fareOverrides: validFares(fareOverrides) };
+    let preferences: TripPreferences = {};
+    try { preferences = readPreferences(JSON.parse(params.get('prefs') ?? '{}')); } catch { /* Keep valid stops. */ }
+    return { preferences, startDate: readDate(params.get('start')), ...normalizeDates(stops, rawDays), travelers, passIds: passIds.slice(0, 4), fareOverrides: validFares(fareOverrides) };
   } catch {
     return null;
   }
@@ -185,6 +194,7 @@ export function loadPersistedTripState(): PersistedTripState | null {
     const parsed = JSON.parse(raw) as Partial<PersistedTripState>;
     const stops = Array.isArray(parsed.stops) ? parsed.stops.filter(validStop) : [];
     return {
+      preferences: readPreferences(parsed.preferences),
       startDate: readDate(parsed.startDate),
       ...normalizeDates(stops, parsed.tripDays ?? 5),
       travelers: readTravelers(parsed.travelers),
@@ -205,7 +215,10 @@ export function loadPersistedTripState(): PersistedTripState | null {
 
 export function savePersistedTripState(state: PersistedTripState): boolean {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const preferences = readPreferences(state.preferences);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      ...state, preferences: Object.keys(preferences).length ? preferences : undefined,
+    }));
     return true;
   } catch {
     return false;
@@ -229,6 +242,7 @@ export function loadSavedDrafts(): SavedTripDraft[] {
       )
       .map((d) => ({
         ...d,
+        preferences: readPreferences(d.preferences),
         startDate: readDate(d.startDate),
         ...normalizeDates(d.stops.filter(validStop), d.tripDays),
         travelers: readTravelers(d.travelers),

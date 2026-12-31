@@ -25,7 +25,7 @@ export function eligibleVariant(pass: PassItem, variant: PriceVariant, stops: Se
 // A missing child price normally means an estimate. These tickets explicitly
 // require children to purchase a regular fare instead.
 export function isAdultOnly(passId: string): boolean {
-  return passId === 'okinawa-shuttle-two' || passId === 'seibu-kawagoe-pass';
+  return passId === 'osaka-amazing-pass' || passId === 'okinawa-shuttle-two' || passId === 'seibu-kawagoe-pass';
 }
 
 // Only ordinary local products for which separate purchases can cover

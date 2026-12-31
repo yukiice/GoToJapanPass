@@ -1,3 +1,4 @@
+import { tripColor } from '../data/trip-colors';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -96,6 +97,8 @@ interface JapanPassMapProps {
   /** 用户在地图上串联的本次行程停靠站点顺序（实时绘制轨迹线与序号圆标） */
   tripStopIds?: string[];
   tripLegs?: CustomStationLeg[];
+  tripDay?: number;
+  onTripLegSelect?: (indices: number[]) => void;
   tripCamera?: 'fit' | 'manual';
   /** 紧凑微缩模式（嵌入详情抽屉时开启，隐藏站点反查弹窗并精简控件） */
   compact?: boolean;
@@ -128,6 +131,8 @@ export function JapanPassMap({
   focusStationId,
   tripStopIds = [],
   tripLegs,
+  tripDay,
+  onTripLegSelect,
   tripCamera,
   compact = false,
   hideBottomHint = false,
@@ -140,6 +145,8 @@ export function JapanPassMap({
 }: JapanPassMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const tripClick = useRef(onTripLegSelect);
+  tripClick.current = onTripLegSelect;
   const onStationSelectRef = useRef(onStationSelect);
   onStationSelectRef.current = onStationSelect;
 
@@ -356,15 +363,17 @@ export function JapanPassMap({
 
   // 3b. Build user's multi-stop itinerary trajectory & numbered pins GeoJSON
   const { tripRouteGeoJson, tripStopsGeoJson, tripBounds } = useMemo(() => {
-    const legs = tripLegs ?? [];
+    const legs = (tripLegs ?? []).map((leg,index) => ({leg,index}))
+      .filter(({leg}) => !tripDay || leg.day === tripDay);
+    const visibleStops = new Set(legs.flatMap(({index}) => [index, index + 1]));
     const bounds = new maplibregl.LngLatBounds();
-    for (const leg of legs) for (const point of leg.pathCoords) bounds.extend(point);
+    for (const {leg} of legs) for (const point of leg.pathCoords) bounds.extend(point);
     const routeFeatures: Feature[] = legs
-      .filter((l) => l.pathCoords.length >= 2)
-      .map((l, idx) => ({
+      .filter(({leg}) => leg.pathCoords.length >= 2)
+      .map(({leg: l, index}) => ({
         type: 'Feature',
         properties: {
-          legIndex: idx + 1,
+          legIndex: index, day: l.day, color: tripColor(l.day),
           label: `${l.fromName} → ${l.toName}`,
         },
         geometry: {
@@ -376,6 +385,7 @@ export function JapanPassMap({
     // Deduplicate station coordinate order while preserving stop numbers (e.g. "1,6" if revisited)
     const stopIndexMap = new Map<string, number[]>();
     tripStopIds.forEach((sid, i) => {
+      if (tripDay && !visibleStops.has(i)) return;
       const list = stopIndexMap.get(sid) ?? [];
       list.push(i + 1);
       stopIndexMap.set(sid, list);
@@ -409,7 +419,7 @@ export function JapanPassMap({
         features: stopFeatures,
       } as FeatureCollection,
     };
-  }, [tripStopIds, tripLegs]);
+  }, [tripStopIds, tripLegs, tripDay]);
 
   // 4. Initialize MapLibre GL JS instance once
   useEffect(() => {
@@ -626,7 +636,7 @@ export function JapanPassMap({
         source: 'trip-route',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#C9402C',
+          'line-color': ['get', 'color'],
           'line-width': ['interpolate', ['linear'], ['zoom'], 4, 2.8, 9, 4.0],
           'line-dasharray': [2.4, 1.8],
           'line-opacity': 0.95,
@@ -1212,11 +1222,25 @@ export function JapanPassMap({
       }
 
       if (!compact) {
+        map.on('mouseenter', 'trip-route-line', () => { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', 'trip-route-line', () => { map.getCanvas().style.cursor = ''; });
         map.on('click', (e: maplibregl.MapMouseEvent) => {
           const rendered = map.queryRenderedFeatures(e.point, {
             layers: stationInteractiveLayers.filter((id) => Boolean(map.getLayer(id))),
           });
-          if (!rendered.length) return;
+          // A label may extend across a nearby route. Only a station marker
+          // takes precedence when the user taps the itinerary itself.
+          if (!rendered.some(feature => feature.layer.type === 'circle')) {
+            const { x, y } = e.point;
+            const lines = map.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: ['trip-route-line'] });
+            const indices = [...new Set(lines.map(line => Number(line.properties.legIndex)))].sort((a,b) => a - b);
+            if (indices.length && tripClick.current) {
+              setStationHover(null);
+              tripClick.current(indices);
+              return;
+            }
+            if (!rendered.length) return;
+          }
           // Prioritize selected -> spot-filter match -> Tier 1 -> Tier 2 -> Tier 3 -> Tier 4
           rendered.sort((a, b) => {
             const sa = Number(a.properties?.isSelected ?? 0);

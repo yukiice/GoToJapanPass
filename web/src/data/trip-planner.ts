@@ -1,3 +1,4 @@
+import { eligibleFor, type Visitor } from './trip-preferences';
 import { partyFare, SOLO, type Travelers } from './travelers';
 import { eligibleVariant, isAdultOnly, isSingleRide, singleRideVariant } from './ticket-rules';
 import { ALL_PASSES } from './index';
@@ -732,7 +733,8 @@ export function classicRideFare(leg: TripLegCatalogItem, travelers: Travelers): 
 export function evaluateTripSavings(
   selectedLegs: SelectedTripLeg[],
   tripDays: number,
-  travelers: Travelers = SOLO
+  travelers: Travelers = SOLO,
+  visitor?: Visitor
 ): TripEvaluationResult {
   const cashTotalJpy = selectedLegs.reduce((sum, sel) => {
     const leg = LEG_BY_ID[sel.legId];
@@ -754,7 +756,7 @@ export function evaluateTripSavings(
     const leg = LEG_BY_ID[sel.legId];
     if (!leg) continue;
     for (const hit of leg.coveredBy) {
-      candidatePassIds.add(hit.passId);
+      if (!PASS_BY_ID[hit.passId].archived && eligibleFor(PASS_BY_ID[hit.passId], visitor)) candidatePassIds.add(hit.passId);
     }
   }
 
@@ -796,7 +798,7 @@ export function evaluateTripSavings(
 
   const sorted = evaluated.sort((a, b) => b.savingJpy - a.savingJpy);
   const nationalJrBenchmark =
-    evaluateCombo(['jr-pass-national'], selectedLegs, tripDays, cashTotalJpy, travelers);
+    eligibleFor(PASS_BY_ID['jr-pass-national'], visitor) ? evaluateCombo(['jr-pass-national'], selectedLegs, tripDays, cashTotalJpy, travelers) : null;
 
   return {
     cashTotalJpy,

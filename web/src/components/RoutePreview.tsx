@@ -1,4 +1,4 @@
-import { LOCAL_SERVICES } from '../data/travel-options';
+import { routeChoices } from '../data/station-trip-engine';
 import { ServiceChoices } from './ServiceChoices';
 import { travelersLabel } from '../data/travelers';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -55,15 +55,13 @@ export function RoutePreview({ query, trip, currency, cnyRate, onAdd, onClose }:
       </button>
     );
   }
-  const [localPair, setLocalPair] = useState('');
-  const pair = [from.id, to.id].sort().join('|');
-  const choicesByService = useMemo(() => {
-    const compare = (local: boolean) => previewRouteChange(trip, from.id, to.id, append,
-      departure, roundTrip ? returnDay : undefined, transferFare, local);
-    return LOCAL_SERVICES[pair] ? [compare(false), compare(true)] : [compare(false)];
-  }, [trip, from, to, pair, append, departure, roundTrip, returnDay, transferFare]);
-  const local = localPair === pair;
-  const { ids, quote: result, combined, next, connectionLegs } = choicesByService[local ? 1 : 0];
+  const pair = from.id + '|' + to.id;
+  const [choice, setChoice] = useState({ pair, index: 0 });
+  const choicesByService = useMemo(() => routeChoices(from.id, to.id).map(({ ids, local }) =>
+    previewRouteChange(trip, from.id, to.id, append, departure, roundTrip ? returnDay : undefined, transferFare, local, ids)
+  ), [trip, from, to, append, departure, roundTrip, returnDay, transferFare]);
+  const index = choice.pair === pair ? choice.index : 0;
+  const { ids, quote: result, combined, next, connectionLegs } = choicesByService[index];
   const connectionFare = connectionLegs.reduce((sum, l) => sum + groupLegFare(l, travelers), 0);
   const connectionTime = connectionLegs.reduce((sum, l) => sum + l.durationMinutes, 0);
   const manualConnection = connectionLegs.some(l => !l.routeSteps.length);
@@ -140,7 +138,7 @@ export function RoutePreview({ query, trip, currency, cnyRate, onAdd, onClose }:
               </label>}
             </div>
             {choicesByService.length > 1 && <ServiceChoices key={pair} options={choicesByService.map(c => c.quote)}
-              local={local} onChange={value => setLocalPair(value ? pair : '')} fmt={fmt} />}
+              index={index} onChange={index => setChoice({ pair, index })} fmt={fmt} />}
             <div className="my-4 rounded-2xl border border-stone-200 bg-white p-4 text-sm">
               <div className="flex items-center justify-between gap-2 font-semibold">
                 <span>{outbound.length > 2 ? `分 ${outbound.length} 段乘车` : hasTransfer ? '在' + shortName(STATION_BY_ID[ids[1]]) + '换乘' : leg.modeLabel}</span>
@@ -150,6 +148,7 @@ export function RoutePreview({ query, trip, currency, cnyRate, onAdd, onClose }:
               </div>
               {hasTransfer && (
                 <div className="mt-2 space-y-2 text-xs">
+                  <p className="text-stone-600">各段车程相加，换乘步行与候车需另留时间。</p>
                   {outbound.map(item => (
                     <div key={item.id} className="flex items-center justify-between gap-2">
                       <div>
@@ -164,10 +163,10 @@ export function RoutePreview({ query, trip, currency, cnyRate, onAdd, onClose }:
               <div className="mt-3 flex justify-between border-t border-stone-100 pt-3">
                 <span>{estimated ? '含里程估价' : published ? '公布票价' : hasTransfer ? '含参考价' : '单买参考价'}{roundTrip ? ' · 往返' : ''}</span><b>{fmt(result.cashTotalJpy)}</b>
               </div>
-              {best && <div className="mt-2 flex justify-between gap-2"><span>用券总计</span><b>{fmt(best.totalCostJpy)}</b></div>}
+              {best && <div className="mt-2 flex justify-between gap-2"><span>{trip.preferences?.held ? '持券另付' : '用券总计'}</span><b>{fmt(best.totalCostJpy)}</b></div>}
             </div>
-            <div className="text-lg font-bold">{choicesByService.length > 1 && '新购方案 · '}{best ? '预计节省 ' + fmt(best.savingJpy) : '建议单独购票'}</div>
-            <p className="mt-1 text-sm leading-relaxed text-stone-600">{best ? best.variantLabels.join(' + ') : '当前路线没有找到更省的适用通票。'}</p>
+            <div className="text-lg font-bold">{trip.preferences?.held ? '已购通票 · ' : choicesByService.length > 1 && '新购方案 · '}{trip.preferences?.held ? '另付 ' + fmt(best?.totalCostJpy ?? result.cashTotalJpy) : best ? '预计节省 ' + fmt(best.savingJpy) : '建议单独购票'}</div>
+            <p className="mt-1 text-sm leading-relaxed text-stone-600">{best ? best.variantLabels.join(' + ') : trip.preferences?.held ? '已购通票未覆盖此段，请核对票种和启用时间。' : '当前路线没有找到更省的适用通票。'}</p>
             {crossDay && best && <p className="mt-1 text-xs text-stone-600">{best.activationWindows.map(w => w.label).join('，')}</p>}
             {travelers.children > 0 && <p className="mt-2 text-xs text-stone-600">缺少儿童价时按成人半价估算。</p>}
             {best && estimated && <p className="mt-2 text-xs leading-relaxed text-amber-800">

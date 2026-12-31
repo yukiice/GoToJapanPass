@@ -66,6 +66,7 @@ export interface PassItem {
   exclusions: string[];
   /** 2025-2026 调价/改版标签（可选） */
   updateTag?: string;
+  archived?: boolean;
   /** 搜索别名/关键词补充 */
   keywords?: string[];
   /** 推荐权重（越高越靠前） */
